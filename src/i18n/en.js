@@ -197,6 +197,7 @@ export default {
   "Cerrar": "Close",
   "Abrir el asistente": "Open the assistant",
   "No se ha podido preguntar": "Could not ask",
+  "El chatbot no está activado": "The chatbot is not enabled",
   "El servidor pide un token válido para cambiar la ciudad: ponlo en Conexión.": "The server needs a valid token to change the city: enter it in Connection.",
   "Sin conexión con el servidor.": "No connection to the server.",
   "Pon la dirección del servidor en Conexión": "Enter the server address in Connection",

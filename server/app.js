@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createFaults } from './faults.js';
+import { Chat, ChatError, checkChatConfig } from './chat.js';
 import { FAULT_COLUMNS, BIKE_COLUMNS, BUS_COLUMNS, CITY_COLUMNS, PARKING_COLUMNS, PEDESTRIAN_COLUMNS, TRAFFIC_COLUMNS } from './store.js';
 import { t, getLang, translateWeekday } from '../src/i18n/index.js';
 
@@ -297,8 +298,34 @@ const docsFileFor = (lang) => new URL(lang === 'es' ? '../docs/API.md' : `../doc
 // Listener HTTP de la API. Las lecturas son públicas; las escrituras exigen `Authorization: Bearer <token>`.
 // `rawKey`: clave con la que el profesor (cabecera X-Raw-Key) recibe los datos sin los fallos de los sensores.
 // `faults`: fallos de los sensores (server/faults.js); sin él, los datos salen tal cual.
-export function createApp({ runtime, store, token = '', corsOrigin = '*', docsFile = null, rawKey = '', faults = createFaults({ config: { enabled: false } }) }) {
+// `chat`: chatbot de la ciudad (server/chat.js); lo configuran los alumnos con su token.
+export function createApp({
+  runtime, store, token = '', corsOrigin = '*', docsFile = null, rawKey = '', faults = createFaults({ config: { enabled: false } }),
+  chat = null,
+}) {
   const tokenHash = token ? digest(token) : null;
+  const chatbot = chat ?? new Chat({ store, summary: () => citySummary() });
+  // Los errores del chat (y de los modelos) son errores HTTP de la API.
+  const chatCall = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof ChatError) throw new HttpError(err.status, err.message);
+      throw err;
+    }
+  };
+  // Resumen de la ciudad ahora mismo, para el modelo (si la configuración lo pide).
+  const citySummary = () => {
+    const s = state();
+    const lines = [
+      t('Hora simulada: {time} ({scenario})', { time: s.simTime, scenario: [s.params?.scenario, s.holiday && t('festivo: {holiday}', { holiday: s.holiday })].filter(Boolean).join(', ') }),
+      t('Coches circulando: {cars}; parados: {stopped}; velocidad media: {kmh} km/h', { cars: s.cars, stopped: s.traffic.stopped, kmh: s.traffic.avgKmh }),
+    ];
+    if (s.weather) lines.push(t('Tiempo: {condition}, {temp} °C, lluvia {rain} mm/h', { condition: s.weather.condition, temp: s.weather.temperature_c, rain: s.weather.rain_mm_h }));
+    if (s.events.active.length) lines.push(t('Eventos en curso: {list}', { list: s.events.active.map((e) => `${e.name} (${e.venueName})`).join('; ') }));
+    if (s.restrictions.length) lines.push(t('Restricciones activas: {n}', { n: s.restrictions.length }));
+    return lines.join('\n');
+  };
   const rawKeyHash = rawKey ? digest(rawKey) : null;
   // ¿Trae la petición la clave de los datos limpios?
   const clean = (req) => {
@@ -326,6 +353,7 @@ export function createApp({ runtime, store, token = '', corsOrigin = '*', docsFi
       startSeconds: runtime.anchor.simSeconds, // segundo simulado en que empezó esta ciudad
       writeProtected: Boolean(tokenHash), // los cambios necesitan token
       restrictions: engine.restrictions.items.map((r) => engine.restrictions.describe(r)),
+      chat: chatbot.publicState(), // si el chatbot está activo (el visor solo lo enseña entonces)
       traffic: { stopped: traffic.stopped, avgKmh: Math.round(traffic.avgKmh * 10) / 10 },
       signalPlan: engine.signals.plan,
       sensors: engine.sensors.sensors.map((s) => ({
@@ -851,6 +879,37 @@ export function createApp({ runtime, store, token = '', corsOrigin = '*', docsFi
       runtime.mutate((e) => e.setBusFleet(id, fleet));
       engine.buses.updateAt(engine.simTime, engine.params.scenario, runtime.scale);
       return send(200, { ...busLineJson(engine, index), reserve: engine.buses.reserve(), fleetTotal: engine.buses.fleetTotal });
+    }
+
+    // Chatbot: escondido (404) mientras no esté activo; con el motor «none» responde siempre «No sé».
+    if (pathname === '/api/chat' && method === 'GET') return send(200, chatbot.publicState());
+    if (pathname === '/api/chat' && method === 'POST') {
+      const { messages } = await readJson(req);
+      const client = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress || '';
+      return send(200, await chatCall(() => chatbot.ask(messages, { client })));
+    }
+    // Configuración del chatbot (con el token de la ciudad, como cualquier cambio): la página chat-admin o un programa.
+    if (pathname.startsWith('/api/chat/')) {
+      authorize(req);
+      if (pathname === '/api/chat/config' && method === 'GET') return send(200, { ...chatbot.adminView(), lang: getLang() }); // lang: idioma de la página chat-admin
+      if (pathname === '/api/chat/config' && method === 'PUT') {
+        const body = await readJson(req);
+        return send(200, await chatCall(() => chatbot.update(body)));
+      }
+      if (pathname === '/api/chat/test' && method === 'POST') {
+        const { config, messages } = await readJson(req);
+        return send(200, await chatCall(async () => chatbot.ask(messages, {
+          test: true, config: config ? checkChatConfig(config, chatbot.config) : chatbot.config,
+        })));
+      }
+      if (pathname === '/api/chat/models' && method === 'POST') {
+        const { config } = await readJson(req);
+        return send(200, await chatCall(() => chatbot.models(config ?? {})));
+      }
+      if (pathname === '/api/chat/pull' && method === 'POST') {
+        const { model, config } = await readJson(req);
+        return send(200, await chatCall(() => chatbot.pull(model, config ?? {})));
+      }
     }
 
     throw new HttpError(404, t('No encontrado'));

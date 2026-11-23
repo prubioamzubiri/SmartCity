@@ -877,5 +877,42 @@
     "name": "San Sebastian eguna"
    }
   ]
+ },
+ "GET /api/chat": {
+  "enabled": false,
+  "title": "Laguntzailea"
+ },
+ "GET /api/chat/config": {
+  "enabled": false,
+  "title": "Laguntzailea",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "Donostiako hiriaren laguntzailea zara SmartCity simulagailuan. Erantzun euskaraz, labur eta argi. Zerbait ez badakizu, esan ez dakizula.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false,
+  "lang": "eu"
+ },
+ "PUT /api/chat/config": {
+  "enabled": true,
+  "title": "Txiki",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "Donostiako hiriaren laguntzailea zara SmartCity simulagailuan. Erantzun euskaraz, labur eta argi. Zerbait ez badakizu, esan ez dakizula.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false
+ },
+ "POST /api/chat": {
+  "reply": "Ez dakit"
+ },
+ "POST /api/chat/test": {
+  "reply": "Ez dakit"
  }
 }

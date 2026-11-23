@@ -315,6 +315,55 @@ autobusak nahikoa ez badira (jendea lurrean edo itxaronaldi oso luzeak) jende ho
 
 ---
 
+### 3.8 Hiriko txatbota — `/api/chat`
+
+Hiriak txatbot bat du, ikustailean (behean eskuinean) agertzen dena **zuek aktibatzen duzuenean**. Hasieran ezkutatuta
+dago eta, motorrik gabe, beti «Ez dakit» erantzuten du: «burmuina» zuek jartzen duzue. Tokenarekin konfiguratzen da,
+konfigurazio-orritik (biltegiko `chatadmin/`: aparteko edukiontzi bat, 8095 atakan) edo zuen programatik:
+
+```sh
+curl -X PUT http://localhost:8080/api/chat/config -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"enabled": true, "title": "Txiki", "provider": "custom", "url": "http://gure-zerbitzaria:5000/chat", "includeState": true}'
+```
+
+| Eremua | Zer den |
+| --- | --- |
+| `enabled` | `true` = ikustailean agertzen da |
+| `title` | ikustaileko izena |
+| `provider` | `none` («Ez dakit»), `ollama`, `openai` (API bateragarri oro: OpenAI, LM Studio, vLLM...) edo `custom` (zuen zerbitzua) |
+| `url` | motorraren helbidea, **hiritik ikusita** (hiriak deitzen dio). `custom`: URL osoa |
+| `model`, `apiKey` | eredua eta gakoa (gakoa ez da inoiz itzultzen; `null`-ek gordetakoa mantentzen du) |
+| `systemPrompt` | laguntzailearen jarraibideak |
+| `includeState` | hiriaren uneko egoera gehitu (ordua, trafikoa, eguraldia, ekitaldiak) |
+| `temperature`, `maxTokens`, `timeoutSeconds` | erantzunaren doikuntzak |
+
+Lehenetsitako izena eta jarraibideak zerbitzuaren hizkuntzan daude (`SMARTCITY_LANG`): laguntzaileak hizkuntza horretan
+erantzuten du, jarraibideak aldatzen ez badituzue. `custom`-ekin, hiriak `POST {"messages": [...], "instructions": "...",
+"city": "..." | null}` bidaltzen dio zuen URLari eta `{"reply": "testua"}` espero du (`apiKey`-rekin,
+`Authorization: Bearer` gisa iristen da). `GET /api/chat/config`-ek konfigurazioa ematen du; `POST /api/chat/test`
+`{"messages": [...], "config": {...}}`-ek konfigurazio bat probatzen du gorde gabe; `POST /api/chat/models`-ek motorraren
+ereduak zerrendatzen ditu eta `POST /api/chat/pull` `{"model": "llama3.2"}`-k bat deskargatzen du Ollaman. Edonork
+(ikustaileak) `POST /api/chat` `{"messages": [{"role": "user", "content": "..."}]}` → `{"reply": "..."}` bidez galdetzen
+du (minutuko 10 galdera; `GET /api/state`-ko `chat.enabled`-ek dio aktibo dagoen).
+
+**Zuen programa propioa burmuin gisa** (`custom`). Zuen programari **hiriak** deitzen dio, ez nabigatzaileak: helbideak
+hiria iristen den bat izan behar du. Funtzionatzen duen eta zabal dezakezuen adibide bat:
+[`examples/chatbot_service.py`](https://github.com/prubioamzubiri/SmartCity/blob/main/examples/chatbot_service.py) (`python3 examples/chatbot_service.py`: `0.0.0.0:5000`-n entzuten du, `/chat`
+bidean). Probatu konfigurazio-orriko **Probatu**-rekin (edo `POST /api/chat/test`) aktibatu aurretik.
+
+| Non dabilen zuen programa | Helbidea konfigurazioan | Zer behar du |
+| --- | --- | --- |
+| Hiriaren zerbitzarian, Dockerretik kanpo | `http://host.docker.internal:5000/chat` | `0.0.0.0`-n entzun, ez `127.0.0.1`-en |
+| Dockerren, hiriaren zerbitzarian | `http://host.docker.internal:5000/chat` | Ataka argitaratu (`-p 5000:5000`) |
+| Sare bereko beste ordenagailu batean | `http://<bere IPa>:5000/chat` | `0.0.0.0`-n entzun eta ataka ireki bere suhesian |
+| Etxeko eramangarri batean edo bideratzaile baten atzean | — | Hiria ez da iristen: exekutatu ikastetxeko sarean edo zerbitzari batean |
+
+`localhost` hiriaren edukiontzia bera da, inoiz ez zuen ordenagailua. `Ezin da ereduarekin konektatu (ECONNREFUSED)`
+agertzen bada, helbide horretan ez dago ezer entzuten (programa geldirik, helbidea edo ataka gaizki, `localhost`, edo
+programak `127.0.0.1`-en entzuten du); `Ereduak gehiegi behar du erantzuteko` agertzen bada, suhesi batek konexioa
+mozten du edo programak `timeoutSeconds` baino gehiago behar du; `Ereduaren erantzuna: 401` edo `404` bada, zuen
+programak errore batekin erantzun du (gakoa ez dator bat edo bidea ez da `/chat`).
+
 ## Ezin dena egin (oraindik)
 
 Simulagailuak ez ditu modelatzen pilaketa-tasak, airearen kalitatea ezta isurketak ere, eta ezin dira aldatu

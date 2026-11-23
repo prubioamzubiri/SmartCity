@@ -197,6 +197,7 @@ export default {
   "Cerrar": "Itxi",
   "Abrir el asistente": "Ireki laguntzailea",
   "No se ha podido preguntar": "Ezin izan da galdetu",
+  "El chatbot no está activado": "Txatbota ez dago aktibatuta",
   "El servidor pide un token válido para cambiar la ciudad: ponlo en Conexión.": "Zerbitzariak baliozko token bat eskatzen du hiria aldatzeko: jarri Konexioa atalean.",
   "Sin conexión con el servidor.": "Ez dago konexiorik zerbitzariarekin.",
   "Pon la dirección del servidor en Conexión": "Jarri zerbitzariaren helbidea Konexioa atalean",

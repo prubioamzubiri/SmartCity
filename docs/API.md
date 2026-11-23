@@ -304,6 +304,54 @@ dan abasto (gente en tierra o esperas muy largas) parte de esa gente coge el coc
 
 ---
 
+### 3.8 Chatbot de la ciudad — `/api/chat`
+
+La ciudad tiene un chatbot que aparece en el visor (abajo a la derecha) **cuando lo activáis**. Al principio está
+escondido y, sin motor, responde siempre «No sé»: el «cerebro» lo ponéis vosotros. Se configura con el token, desde la
+página de configuración (`chatadmin/` del repositorio: un contenedor aparte, en el puerto 8095) o desde vuestro programa:
+
+```sh
+curl -X PUT http://localhost:8080/api/chat/config -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"enabled": true, "title": "Txiki", "provider": "custom", "url": "http://nuestro-servidor:5000/chat", "includeState": true}'
+```
+
+| Campo | Qué es |
+| --- | --- |
+| `enabled` | `true` = aparece en el visor |
+| `title` | nombre en el visor |
+| `provider` | `none` («No sé»), `ollama`, `openai` (cualquier API compatible: OpenAI, LM Studio, vLLM...) o `custom` (vuestro servicio) |
+| `url` | dirección del motor **vista desde la ciudad** (la ciudad es quien lo llama). `custom`: la URL completa |
+| `model`, `apiKey` | modelo y clave (la clave no se devuelve nunca; `null` conserva la guardada) |
+| `systemPrompt` | instrucciones del asistente |
+| `includeState` | añadir el estado actual de la ciudad (hora, tráfico, tiempo, eventos) |
+| `temperature`, `maxTokens`, `timeoutSeconds` | ajustes de la respuesta |
+
+El nombre y las instrucciones por defecto están en el idioma del servicio (`SMARTCITY_LANG`): el asistente responde
+en ese idioma si no cambiáis las instrucciones. Con `custom`, la ciudad envía a vuestra URL `POST {"messages": [...], "instructions": "...", "city": "..." | null}` y
+espera `{"reply": "texto"}` (con `apiKey`, llega como `Authorization: Bearer`). `GET /api/chat/config` da la
+configuración; `POST /api/chat/test` `{"messages": [...], "config": {...}}` prueba una configuración sin guardarla;
+`POST /api/chat/models` lista los modelos del motor y `POST /api/chat/pull` `{"model": "llama3.2"}` descarga uno en
+Ollama. Cualquiera (el visor) pregunta con `POST /api/chat` `{"messages": [{"role": "user", "content": "..."}]}`
+→ `{"reply": "..."}` (10 preguntas por minuto; `chat.enabled` en `GET /api/state` dice si está activo).
+
+**Vuestro propio programa como cerebro** (`custom`). Quien llama a vuestro programa es **la ciudad**, no el navegador:
+la dirección tiene que ser una a la que llegue la ciudad. Un ejemplo que funciona y que podéis ampliar:
+[`examples/chatbot_service.py`](https://github.com/prubioamzubiri/SmartCity/blob/main/examples/chatbot_service.py) (`python3 examples/chatbot_service.py`: escucha en `0.0.0.0:5000`, ruta
+`/chat`). Probadlo con **Probar** en la página de configuración (o `POST /api/chat/test`) antes de activarlo.
+
+| Dónde corre vuestro programa | Dirección en la configuración | Qué necesita |
+| --- | --- | --- |
+| En el servidor de la ciudad, fuera de Docker | `http://host.docker.internal:5000/chat` | Escuchar en `0.0.0.0`, no en `127.0.0.1` |
+| En Docker, en el servidor de la ciudad | `http://host.docker.internal:5000/chat` | Publicar el puerto (`-p 5000:5000`) |
+| En otro equipo de la misma red | `http://<su IP>:5000/chat` | Escuchar en `0.0.0.0` y abrir el puerto en su cortafuegos |
+| En un portátil en casa o detrás de un router | — | La ciudad no llega: ejecutadlo en la red del centro o en un servidor |
+
+`localhost` es el propio contenedor de la ciudad, nunca vuestro equipo. Si sale `No se puede conectar con el modelo
+(ECONNREFUSED)`, no hay nada escuchando en esa dirección (programa parado, dirección o puerto mal, `localhost`, o el
+programa escucha en `127.0.0.1`); si sale `El modelo tarda demasiado en responder`, un cortafuegos corta la conexión o
+el programa tarda más que `timeoutSeconds`; `El modelo respondió 401` o `404` es que vuestro programa respondió con
+error (la clave no coincide o la ruta no es `/chat`).
+
 ## Lo que NO se puede hacer (todavía)
 
 El simulador no modela: tarificación por congestión, calidad del aire ni emisiones, ni se pueden
