@@ -55,9 +55,11 @@ wall clock and stores everything in SQLite.
     of the server for the number of groups (and keep the backups in mind).
   - **Memory**: ~250 MB per city, stable (no growth over the simulated days). The teacher panel runs one reference city
     per group, so count two per group.
-  - **CPU**: with the default demand (3400 cars at the peak) one simulated day takes 1–2 min of one core, so a city
-    needs ~5–10 % of a core at ×52, and catching up after a stop is ~15–30 times faster than real time (a day stopped
-    ≈ 1–2 h to catch up).
+  - **CPU**: with the default demand (3400 cars at the peak) one simulated weekday takes ~4 min of one core (route
+    recalculation with the traffic and car following are most of it). At ×52 a city needs **~15 % of a core**, and the
+    panel's reference city for that group as much again: **~0.3 cores per group**. Catching up after a stop goes only
+    **~7 times faster than real time** with a whole core: one day stopped ≈ 3.5 h to catch up (more if several cities
+    catch up at once on the same cores). Avoid long stops; restart quickly after an update.
   - **Dates**: holidays (Easter included), events and weather are generated for any year; tested up to 2040, and a
     city crossing from 2036 into 2037.
   - **Large databases**: `/api/state` keeps the row counts in memory, and CSV downloads read by batches from an index,
