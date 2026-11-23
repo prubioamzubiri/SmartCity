@@ -877,5 +877,42 @@
     "name": "Saint Sebastian's Day"
    }
   ]
+ },
+ "GET /api/chat": {
+  "enabled": false,
+  "title": "Assistant"
+ },
+ "GET /api/chat/config": {
+  "enabled": false,
+  "title": "Assistant",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "You are the assistant of the city of Donostia in the SmartCity simulator. Answer in English, briefly and clearly. If you do not know something, say that you do not know.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false,
+  "lang": "en"
+ },
+ "PUT /api/chat/config": {
+  "enabled": true,
+  "title": "Txiki",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "You are the assistant of the city of Donostia in the SmartCity simulator. Answer in English, briefly and clearly. If you do not know something, say that you do not know.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false
+ },
+ "POST /api/chat": {
+  "reply": "I don't know"
+ },
+ "POST /api/chat/test": {
+  "reply": "I don't know"
  }
 }

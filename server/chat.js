@@ -164,7 +164,7 @@ export class Chat {
 
   // Respuesta del chatbot a una conversación. `test`: desde la administración, aunque esté desactivado.
   async ask(messages, { client = '', test = false, config = this.config } = {}) {
-    if (!config.enabled && !test) throw new ChatError(404, t('No encontrado'));
+    if (!config.enabled && !test) throw new ChatError(404, t('El chatbot no está activado'));
     if (!test) this.throttle(client);
     const conversation = checkMessages(messages);
     if (config.provider === 'none') return { reply: noSe() };

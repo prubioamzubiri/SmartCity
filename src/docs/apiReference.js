@@ -39,6 +39,20 @@ const R = {
   csv: L('CSV (una fila por intervalo)', 'CSVa (errenkada bat tarte bakoitzeko)', 'CSV (one row per interval)'),
 };
 
+const CHAT_FIELDS = [
+        { name: 'enabled', type: 'boolean', desc: L('true = aparece en el visor', 'true = ikustailean agertzen da', 'true = it appears in the viewer') },
+        { name: 'title', type: 'string', desc: L('Nombre en el visor (hasta 40 caracteres)', 'Ikustaileko izena (gehienez 40 karaktere)', 'Name in the viewer (up to 40 characters)') },
+        { name: 'provider', type: 'string', desc: L('none («No sé»), ollama, openai (cualquier API compatible) o custom (vuestro servicio)', 'none («Ez dakit»), ollama, openai (API bateragarri oro) edo custom (zuen zerbitzua)', 'none («I don\'t know»), ollama, openai (any compatible API) or custom (your service)') },
+        { name: 'url', type: 'string', desc: L('Dirección del motor vista desde la ciudad (custom: la URL completa)', 'Motorraren helbidea hiritik ikusita (custom: URL osoa)', 'Address of the engine as seen from the city (custom: the full URL)') },
+        { name: 'model', type: 'string', desc: L('Modelo, p. ej. llama3.2', 'Eredua, adib. llama3.2', 'Model, e.g. llama3.2') },
+        { name: 'apiKey', type: 'string', desc: L('Clave del motor (no se devuelve nunca; null conserva la guardada)', 'Motorraren gakoa (ez da inoiz itzultzen; null-ek gordetakoa mantentzen du)', 'Key of the engine (never returned; null keeps the saved one)') },
+        { name: 'systemPrompt', type: 'string', desc: L('Instrucciones del asistente', 'Laguntzailearen jarraibideak', 'Instructions of the assistant') },
+        { name: 'includeState', type: 'boolean', desc: L('Darle el estado actual de la ciudad', 'Hiriaren uneko egoera eman', 'Give it the current state of the city') },
+        { name: 'temperature', type: 'number', desc: L('0–2', '0–2', '0–2') },
+        { name: 'maxTokens', type: 'integer', desc: L('Longitud máxima de la respuesta (16–8192)', 'Erantzunaren gehieneko luzera (16–8192)', 'Maximum length of the answer (16–8192)') },
+        { name: 'timeoutSeconds', type: 'number', desc: L('Espera máxima (5–600 s)', 'Gehieneko itxaronaldia (5–600 s)', 'Maximum wait (5–600 s)') },
+      ];
+
 export const GROUPS = [
   { id: 'state', name: L('Estado de la ciudad', 'Hiriaren egoera', 'State of the city'), desc: L('Lo que pasa ahora mismo.', 'Une honetan gertatzen dena.', 'What is happening right now.') },
   { id: 'traffic', name: L('Calles y semáforos', 'Kaleak eta semaforoak', 'Streets and traffic signals'), desc: L('Buscar calles, leer y cambiar los semáforos.', 'Kaleak bilatu, semaforoak irakurri eta aldatu.', 'Find streets, read and change the traffic signals.') },
@@ -49,6 +63,7 @@ export const GROUPS = [
   { id: 'sensors', name: L('Sensores', 'Sentsoreak', 'Sensors'), desc: L('Contar coches y peatones en un punto y descargar lo contado.', 'Puntu batean autoak eta oinezkoak zenbatu eta zenbatutakoa deskargatu.', 'Count cars and pedestrians at a point and download the counts.') },
   { id: 'context', name: L('Tiempo, eventos y festivos', 'Eguraldia, ekitaldiak eta jaiegunak', 'Weather, events and holidays'), desc: L('Variables de entrada para predecir la demanda.', 'Eskaria aurreikusteko sarrera-aldagaiak.', 'Input variables to predict the demand.') },
   { id: 'city', name: L('Histórico de toda la ciudad', 'Hiri osoaren historikoa', 'History of the whole city'), desc: L('Siempre se graba; con él se mide lo bien que lo hacéis.', 'Beti grabatzen da; horrekin neurtzen da zein ondo egiten duzuen.', 'Always recorded; it measures how well you do.') },
+  { id: 'chat', name: L('Chatbot', 'Txatbota', 'Chatbot'), desc: L('Lo activáis y le ponéis el «cerebro» vosotros.', 'Zuek aktibatzen duzue eta zuek jartzen diozue «burmuina».', 'You enable it and give it its «brain».') },
   { id: 'docs', name: L('Documentación', 'Dokumentazioa', 'Documentation'), desc: L('Esta referencia y la guía.', 'Erreferentzia hau eta gida.', 'This reference and the guide.') },
 ];
 
@@ -463,6 +478,73 @@ export const ENDPOINTS = [
       'Beti 403 erantzuten du: eskaria zerbitzariak finkatzen du eta apur bat aldatzen da egunero. Aurreikusi egin behar da.',
       'It always answers 403: the server sets the demand and it varies a little every day. It has to be predicted.'),
     responses: [{ status: 403, desc: L('No se puede cambiar', 'Ezin da aldatu', 'It cannot be changed') }],
+  },
+
+  // --- Chatbot ---
+  {
+    group: 'chat', method: 'GET', path: '/api/chat',
+    summary: L('¿Está activado el chatbot?', 'Aktibatuta dago txatbota?', 'Is the chatbot enabled?'),
+    desc: L('Si aparece en el visor y con qué nombre (también en chat de /api/state).', 'Ikustailean agertzen den eta zein izenekin (/api/state-ko chat-en ere bai).', 'Whether it appears in the viewer and with what name (also in chat of /api/state).'),
+  },
+  {
+    group: 'chat', method: 'POST', path: '/api/chat',
+    summary: L('Preguntar al chatbot', 'Txatbotari galdetu', 'Ask the chatbot'),
+    desc: L('Lo que hace el visor. Hasta 10 preguntas por minuto; se tienen en cuenta los 20 últimos mensajes.', 'Ikustaileak egiten duena. Minutuko gehienez 10 galdera; azken 20 mezuak hartzen dira kontuan.', 'What the viewer does. Up to 10 questions a minute; the last 20 messages are taken into account.'),
+    body: {
+      example: { messages: [{ role: 'user', content: '¿Cómo está el tráfico?' }] },
+      fields: [{ name: 'messages', type: 'array', required: true, desc: L('La conversación: [{"role": "user" | "assistant", "content": "…"}], la última del usuario', 'Elkarrizketa: [{"role": "user" | "assistant", "content": "…"}], azkena erabiltzailearena', 'The conversation: [{"role": "user" | "assistant", "content": "…"}], the last one from the user') }],
+    },
+    responses: [{ status: 400, desc: R.bad }, { status: 404, desc: L('El chatbot no está activado', 'Txatbota ez dago aktibatuta', 'The chatbot is not enabled') }, { status: 429, desc: L('Demasiadas preguntas seguidas', 'Galdera gehiegi jarraian', 'Too many questions in a row') }, { status: 502, desc: L('El modelo no responde o responde mal', 'Ereduak ez du erantzuten edo gaizki erantzuten du', 'The model does not answer or answers wrongly') }],
+  },
+  {
+    group: 'chat', method: 'GET', path: '/api/chat/config', auth: true,
+    summary: L('Configuración del chatbot', 'Txatbotaren konfigurazioa', 'Configuration of the chatbot'),
+    desc: L('Todo menos la clave del motor (hasApiKey dice si hay una).', 'Dena, motorraren gakoa izan ezik (hasApiKey-k dio baden).', 'Everything except the key of the engine (hasApiKey says whether there is one).'),
+    responses: [{ status: 401, desc: R.token }],
+  },
+  {
+    group: 'chat', method: 'PUT', path: '/api/chat/config', auth: true,
+    summary: L('Activar y configurar el chatbot', 'Txatbota aktibatu eta konfiguratu', 'Enable and configure the chatbot'),
+    desc: L('Solo cambian los campos que enviéis. La ciudad es quien llama al motor. Con custom, la ciudad envía a vuestra URL POST {"messages": [...], "instructions": "...", "city": "..." | null} y espera {"reply": "texto"}.',
+      'Bidaltzen dituzuen eremuak bakarrik aldatzen dira. Hiriak deitzen dio motorrari. custom-ekin, hiriak POST {"messages": [...], "instructions": "...", "city": "..." | null} bidaltzen dio zuen URLari eta {"reply": "testua"} espero du.',
+      'Only the fields you send change. The city is the one that calls the engine. With custom, the city sends your URL POST {"messages": [...], "instructions": "...", "city": "..." | null} and expects {"reply": "text"}.'),
+    body: { example: { enabled: true, title: 'Txiki', provider: 'none' }, fields: CHAT_FIELDS },
+    responses: [{ status: 400, desc: R.bad }, { status: 401, desc: R.token }],
+  },
+  {
+    group: 'chat', method: 'POST', path: '/api/chat/test', auth: true,
+    summary: L('Probar una configuración sin guardarla', 'Konfigurazio bat probatu gorde gabe', 'Try a configuration without saving it'),
+    desc: L('Responde aunque el chatbot no esté activado.', 'Txatbota aktibatuta ez badago ere erantzuten du.', 'It answers even if the chatbot is not enabled.'),
+    body: {
+      example: { messages: [{ role: 'user', content: 'Kaixo' }], config: { provider: 'none' } },
+      fields: [
+        { name: 'messages', type: 'array', required: true, desc: L('La conversación', 'Elkarrizketa', 'The conversation') },
+        { name: 'config', type: 'object', desc: L('Campos de configuración que probar (sin ellos, la guardada)', 'Probatu beharreko konfigurazio-eremuak (haiek gabe, gordetakoa)', 'Configuration fields to try (without them, the saved one)') },
+      ],
+    },
+    responses: [{ status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 502, desc: L('El modelo no responde o responde mal', 'Ereduak ez du erantzuten edo gaizki erantzuten du', 'The model does not answer or answers wrongly') }],
+  },
+  {
+    group: 'chat', method: 'POST', path: '/api/chat/models', auth: true,
+    summary: L('Modelos disponibles en el motor', 'Motorrean dauden ereduak', 'Models available in the engine'),
+    body: {
+      example: { config: { provider: 'ollama', url: 'http://ollama:11434' } },
+      fields: [{ name: 'config', type: 'object', desc: L('Motor que consultar (sin él, el guardado)', 'Kontsultatu beharreko motorra (hura gabe, gordetakoa)', 'Engine to ask (without it, the saved one)') }],
+    },
+    responses: [{ status: 401, desc: R.token }, { status: 502, desc: L('No se puede conectar con el motor', 'Ezin da motorrarekin konektatu', 'Cannot connect to the engine') }],
+  },
+  {
+    group: 'chat', method: 'POST', path: '/api/chat/pull', auth: true,
+    summary: L('Descargar un modelo en Ollama', 'Eredu bat Ollaman deskargatu', 'Download a model into Ollama'),
+    desc: L('Puede tardar varios minutos.', 'Zenbait minutu behar izan ditzake.', 'It can take several minutes.'),
+    body: {
+      example: { model: 'llama3.2', config: { provider: 'ollama', url: 'http://ollama:11434' } },
+      fields: [
+        { name: 'model', type: 'string', required: true, desc: L('Nombre del modelo', 'Ereduaren izena', 'Name of the model') },
+        { name: 'config', type: 'object', desc: L('Motor Ollama (sin él, el guardado)', 'Ollama motorra (hura gabe, gordetakoa)', 'Ollama engine (without it, the saved one)') },
+      ],
+    },
+    responses: [{ status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 502, desc: L('No se puede conectar con el motor', 'Ezin da motorrarekin konektatu', 'Cannot connect to the engine') }],
   },
 
   // --- Documentación ---

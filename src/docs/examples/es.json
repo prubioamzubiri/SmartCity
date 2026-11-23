@@ -877,5 +877,42 @@
     "name": "San Sebastián"
    }
   ]
+ },
+ "GET /api/chat": {
+  "enabled": false,
+  "title": "Asistente"
+ },
+ "GET /api/chat/config": {
+  "enabled": false,
+  "title": "Asistente",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "Eres el asistente de la ciudad de Donostia en el simulador SmartCity. Responde en español, breve y claro. Si no sabes algo, di que no lo sabes.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false,
+  "lang": "es"
+ },
+ "PUT /api/chat/config": {
+  "enabled": true,
+  "title": "Txiki",
+  "provider": "none",
+  "url": "http://ollama:11434",
+  "model": "",
+  "systemPrompt": "Eres el asistente de la ciudad de Donostia en el simulador SmartCity. Responde en español, breve y claro. Si no sabes algo, di que no lo sabes.",
+  "includeState": false,
+  "temperature": 0.3,
+  "maxTokens": 512,
+  "timeoutSeconds": 60,
+  "hasApiKey": false
+ },
+ "POST /api/chat": {
+  "reply": "No sé"
+ },
+ "POST /api/chat/test": {
+  "reply": "No sé"
  }
 }
