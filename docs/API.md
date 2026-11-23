@@ -334,6 +334,24 @@ configuración; `POST /api/chat/test` `{"messages": [...], "config": {...}}` pru
 Ollama. Cualquiera (el visor) pregunta con `POST /api/chat` `{"messages": [{"role": "user", "content": "..."}]}`
 → `{"reply": "..."}` (10 preguntas por minuto; `chat.enabled` en `GET /api/state` dice si está activo).
 
+**Vuestro propio programa como cerebro** (`custom`). Quien llama a vuestro programa es **la ciudad**, no el navegador:
+la dirección tiene que ser una a la que llegue la ciudad. Un ejemplo que funciona y que podéis ampliar:
+[`examples/chatbot_service.py`](https://github.com/prubioamzubiri/SmartCity/blob/main/examples/chatbot_service.py) (`python3 examples/chatbot_service.py`: escucha en `0.0.0.0:5000`, ruta
+`/chat`). Probadlo con **Probar** en la página de configuración (o `POST /api/chat/test`) antes de activarlo.
+
+| Dónde corre vuestro programa | Dirección en la configuración | Qué necesita |
+| --- | --- | --- |
+| En el servidor de la ciudad, fuera de Docker | `http://host.docker.internal:5000/chat` | Escuchar en `0.0.0.0`, no en `127.0.0.1` |
+| En Docker, en el servidor de la ciudad | `http://host.docker.internal:5000/chat` | Publicar el puerto (`-p 5000:5000`) |
+| En otro equipo de la misma red | `http://<su IP>:5000/chat` | Escuchar en `0.0.0.0` y abrir el puerto en su cortafuegos |
+| En un portátil en casa o detrás de un router | — | La ciudad no llega: ejecutadlo en la red del centro o en un servidor |
+
+`localhost` es el propio contenedor de la ciudad, nunca vuestro equipo. Si sale `No se puede conectar con el modelo
+(ECONNREFUSED)`, no hay nada escuchando en esa dirección (programa parado, dirección o puerto mal, `localhost`, o el
+programa escucha en `127.0.0.1`); si sale `El modelo tarda demasiado en responder`, un cortafuegos corta la conexión o
+el programa tarda más que `timeoutSeconds`; `El modelo respondió 401` o `404` es que vuestro programa respondió con
+error (la clave no coincide o la ruta no es `/chat`).
+
 ## Lo que NO se puede hacer (todavía)
 
 El simulador no modela: tarificación por congestión, calidad del aire ni emisiones, ni se pueden

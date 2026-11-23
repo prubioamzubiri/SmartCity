@@ -336,6 +336,24 @@ of the engine and `POST /api/chat/pull` `{"model": "llama3.2"}` downloads one in
 `POST /api/chat` `{"messages": [{"role": "user", "content": "..."}]}` → `{"reply": "..."}` (10 questions per minute;
 `chat.enabled` in `GET /api/state` says whether it is enabled).
 
+**Your own program as the brain** (`custom`). **The city** calls your program, not the browser: the address must be one
+the city can reach. A working example you can extend: [`examples/chatbot_service.py`](https://github.com/prubioamzubiri/SmartCity/blob/main/examples/chatbot_service.py)
+(`python3 examples/chatbot_service.py`: it listens on `0.0.0.0:5000`, path `/chat`). Try it with **Try it** on the
+configuration page (or `POST /api/chat/test`) before enabling it.
+
+| Where your program runs | Address in the configuration | What it needs |
+| --- | --- | --- |
+| On the city's server, outside Docker | `http://host.docker.internal:5000/chat` | Listen on `0.0.0.0`, not `127.0.0.1` |
+| In Docker, on the city's server | `http://host.docker.internal:5000/chat` | Publish the port (`-p 5000:5000`) |
+| On another computer of the same network | `http://<its IP>:5000/chat` | Listen on `0.0.0.0` and open the port in its firewall |
+| On a laptop at home or behind a router | — | The city cannot reach it: run it on the school network or on a server |
+
+`localhost` is the city's own container, never your computer. If you get `Cannot connect to the model (ECONNREFUSED)`,
+nothing is listening at that address (program stopped, wrong address or port, `localhost`, or the program listens on
+`127.0.0.1`); if you get `The model takes too long to answer`, a firewall drops the connection or the program takes
+longer than `timeoutSeconds`; `The model answered 401` or `404` means your program answered with an error (the key does
+not match or the path is not `/chat`).
+
 ## What CANNOT be done (yet)
 
 The simulator does not model congestion charging, air quality or emissions, and parking spaces, the route or the

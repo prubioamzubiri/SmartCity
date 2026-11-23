@@ -143,6 +143,10 @@ and day (`schedule`). Each signal has **detectors** (`approaching` and `queue` c
 last 100 m, in `GET /api/signals`) for adaptive control. A longer cycle lets more cars through at the
 peak, but pedestrians wait longer.
 
+Clicking something on the map opens its settings: a signal (**Semáforos**), the "P" of a parking (**Parkings**, with
+its tariff), a bike station (**Bicis**) or a bus, its route or one of its stops (**Autobuses**, with its fleet). The item
+is highlighted in the tab and marked on the map; **Ver en el mapa** in each tab does the reverse.
+
 ### Street closures and restricted zones
 
 The **Cortes** tab closes streets (clicking them on the map) or a circular zone: `pedestrians_only`
@@ -409,8 +413,8 @@ Set `CONFIG.weather.enabled = false` to run without weather.
 ## Parking occupancy tracking
 
 In the **Parkings** tab, tick **Registrar** on the public
-underground parkings (the "P" icons) you want to record, or click their icon on
-the map (tracked icons are drawn larger). **Registrar todos**/**Ninguno** select everything
+underground parkings (the "P" icons) you want to record (tracked icons are drawn larger). Clicking a "P" on the map
+opens that parking in the tab, with its tariff editor. **Registrar todos**/**Ninguno** select everything
 or nothing. The selection is stored in the server, not in the browser.
 
 Each sampling interval (default 5 min of simulated time, `CONFIG.parkingTracking`)
@@ -494,6 +498,45 @@ It follows `SMARTCITY_LANG`: «No sé» / «Ez dakit» / «I don't know», the d
 which language to answer in), the errors, the chat window and the configuration page (it takes the language from the
 city, whatever the language of the browser). Only what the students change is stored, so the defaults follow the
 language if it changes later; a name or instructions they write stay as they are.
+
+### Connecting the students' own program
+
+With the engine **Servicio propio** (`custom`) the answers come from a program the students write (on top of their big
+data system, their predictions, a language model…). **The city calls the program**, not the browser: every question
+goes from the city to the program and back. `examples/chatbot_service.py` is a working starting point (standard library
+only): it answers `{"reply": "..."}` and already uses the state of the city.
+
+1. Start the program where the city can reach it: `python3 examples/chatbot_service.py` (it listens on `0.0.0.0:5000`,
+   path `/chat`; `PORT` changes the port and `CHATBOT_KEY` asks for a key).
+2. Open the configuration page (`docker compose --profile chat up -d` → `http://<server>:8095`, or
+   `chatadmin/docker-compose.yml` from another computer) and choose **Servicio propio**, the address of the program
+   **as seen from the city** (table below), the key if there is one, and **Darle el estado actual de la ciudad** if the
+   program needs it.
+3. **Probar** sends a question with the form as it is, without saving. When it answers, tick **Activado** and save:
+   the 💬 button appears in the viewer.
+
+The program receives `POST {"messages": [{"role": "user" | "assistant", "content": "..."}], "instructions": "...",
+"city": "..." | null}` (the conversation, the last message from the user; the instructions of the configuration; the
+state of the city, one line per fact, or `null`) and must answer `{"reply": "text"}` within the timeout (60 s by
+default). With a key, it arrives as `Authorization: Bearer <key>`. The same can be done from a program with
+`PUT /api/chat/config` (see `docs/API.md` §3.8 or `/api/explorer`).
+
+| Where the program runs | Address in the configuration | What it needs |
+| --- | --- | --- |
+| On the city's server, outside Docker | `http://host.docker.internal:5000/chat` | Listen on `0.0.0.0`, not `127.0.0.1` (the city container is already set up to reach the server) |
+| In Docker on the city's server | `http://host.docker.internal:5000/chat` | Publish the port (`-p 5000:5000`) |
+| On another computer of the same network | `http://<its IP>:5000/chat` (e.g. `http://10.14.4.50:5000/chat`) | Listen on `0.0.0.0` and open the port in that computer's firewall |
+| On a laptop at home or behind a router | — | The city cannot reach it: run it on the school network or on a server |
+
+`localhost` in the address is the city's own container, never the students' computer. What the page shows when
+something is wrong (tested; the messages come in the language of the service):
+
+| Message | Cause |
+| --- | --- |
+| `No se puede conectar con el modelo (ECONNREFUSED)` | Nothing listens there: the program is not running, the address or port is wrong, it uses `localhost`, or the program listens on `127.0.0.1` |
+| `El modelo tarda demasiado en responder` | A firewall drops the connection, the computer is off, or the program takes longer than the timeout |
+| `El modelo respondió 401: ...` / `404: ...` | The program answered with an error: the key is not the same, or the path (`/chat`) is wrong |
+| `El servicio debe responder { "reply": "…" }` | The program answered, but without a `reply` text |
 
 ## Checks
 
