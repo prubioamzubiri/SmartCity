@@ -120,6 +120,10 @@ export class Store {
       'INSERT INTO snapshot (id, data, saved_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at',
     );
     this.loadSnapshotStmt = this.db.prepare('SELECT data FROM snapshot WHERE id = 1');
+    // Filas por tipo, en memoria: /api/state las da en cada consulta y un COUNT(*) sobre decenas de millones de filas
+    // (una ciudad que lo registra todo, al final del curso) tarda segundos. Se cuentan una vez y luego se suman las
+    // que se insertan (nunca se borran filas).
+    this.counts = {};
   }
 
   getMeta(key) {
@@ -155,6 +159,7 @@ export class Store {
       }
       this.saveSnapshotStmt.run(JSON.stringify(snapshot), wallMs);
       this.db.exec('COMMIT');
+      for (const kind of Object.keys(this.counts)) this.counts[kind] += records[kind]?.length ?? 0;
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -169,16 +174,18 @@ export class Store {
     const { table, columns, idColumn } = TABLES[kind];
     const where = [];
     const args = [];
-    if (from) { where.push('timestamp >= ?'); args.push(from); }
     if (to) { where.push('timestamp < ?'); args.push(to); }
     if (id && idColumn) { where.push(`${idColumn} = ?`); args.push(id); }
     const lastId = this.db.prepare(`SELECT MAX(id) AS id FROM ${table}`).get().id ?? 0;
     where.push('id <= ?');
     args.push(lastId);
     const base = `SELECT ${columns.join(',')}, timestamp AS _ts, id AS _id FROM ${table} WHERE ${where.join(' AND ')}`;
-    const first = this.db.prepare(`${base} ORDER BY timestamp, id LIMIT ?`);
-    const next = this.db.prepare(`${base} AND (timestamp, id) > (?, ?) ORDER BY timestamp, id LIMIT ?`);
-    let rows = first.all(...args, batch);
+    const first = this.db.prepare(`${base} AND timestamp >= ? ORDER BY timestamp, id LIMIT ?`);
+    // Cada lote sigue donde acabó el anterior con UNA sola cota inferior de `timestamp` (la del último leído). Con dos
+    // (la de `from` y la del último), SQLite busca en el índice por la primera y recorre todo lo anterior en cada lote:
+    // descargar un año entero de una ciudad que lo registra todo pasaba de segundos a más de dos minutos.
+    const next = this.db.prepare(`${base} AND timestamp >= ? AND (timestamp > ? OR id > ?) ORDER BY timestamp, id LIMIT ?`);
+    let rows = first.all(...args, from ?? '', batch);
     while (rows.length) {
       const { _ts: lastTs, _id: lastRowId } = rows[rows.length - 1];
       for (const row of rows) {
@@ -187,7 +194,7 @@ export class Store {
         yield row;
       }
       if (rows.length < batch) return;
-      rows = next.all(...args, lastTs, lastRowId, batch);
+      rows = next.all(...args, lastTs, lastTs, lastRowId, batch);
     }
   }
 
@@ -228,7 +235,8 @@ export class Store {
   }
 
   count(kind) {
-    return this.db.prepare(`SELECT COUNT(*) AS n FROM ${TABLES[kind].table}`).get().n;
+    this.counts[kind] ??= this.db.prepare(`SELECT COUNT(*) AS n FROM ${TABLES[kind].table}`).get().n;
+    return this.counts[kind];
   }
 
   close() {
