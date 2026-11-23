@@ -43,12 +43,26 @@ wall clock and stores everything in SQLite.
   every `CHECKPOINT_SECONDS` (default 30) in one transaction together with the
   records produced since the previous checkpoint. After a restart or crash the
   server resumes from the last checkpoint and simulates up to "now"; because the
-  simulation is deterministic, the CSV is identical to an uninterrupted run. On
-  the real city it runs about 28× faster than the ×52 needed, so one day of
-  downtime takes roughly 50 minutes to recover. The API stays responsive and
+  simulation is deterministic, the CSV is identical to an uninterrupted run. See
+  «A whole course» below for how long it takes to catch up. The API stays responsive and
   `GET /api/state` reports `caughtUp` and `behindSimSeconds`.
 - **Requirements**: Node ≥ 24 (uses the built-in `node:sqlite`) and the map in
   `public/data/city.json` (`npm run fetch-osm`).
+- **A whole course (11 real weeks = 11 simulated years)**, measured with a city that records everything (every line,
+  bike station and car park, 7 traffic and 7 pedestrian sensors, sensor faults on):
+  - **Disk**: about 3 MB per simulated day, **~13 GB per city** at the end of 11 weeks (bikes and car parks are most of
+    it). A city that only records a few things needs far less; the global city history alone is ~0.1 GB. Plan the disk
+    of the server for the number of groups (and keep the backups in mind).
+  - **Memory**: ~250 MB per city, stable (no growth over the simulated days). The teacher panel runs one reference city
+    per group, so count two per group.
+  - **CPU**: with the default demand (3400 cars at the peak) one simulated day takes 1–2 min of one core, so a city
+    needs ~5–10 % of a core at ×52, and catching up after a stop is ~15–30 times faster than real time (a day stopped
+    ≈ 1–2 h to catch up).
+  - **Dates**: holidays (Easter included), events and weather are generated for any year; tested up to 2040, and a
+    city crossing from 2036 into 2037.
+  - **Large databases**: `/api/state` keeps the row counts in memory, and CSV downloads read by batches from an index,
+    so a month of one station takes milliseconds and a full year of every bike station a few seconds even with ~26
+    million rows.
 
 ```sh
 SMARTCITY_TOKEN=change-me npm run serve   # http://localhost:8080
