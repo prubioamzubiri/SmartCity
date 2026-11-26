@@ -453,9 +453,9 @@ The server keeps the course going for 11 weeks without filling the disk and make
   in their own system. `limits` in `GET /api/state` says from when. The teacher key (`RAW_DATA_KEY`, `X-Raw-Key`) and
   the panel with it have no limit.
 - **At most `MAX_SENSORS` (100) sensors of each type** per city.
-- **Archive for the teachers**: with `ARCHIVE_SCP`, every hour the months older than 3 simulated years
-  (`ARCHIVE_AFTER_DAYS=1095`) are sent by scp as compressed CSV (real data and the sensor fault log) and then deleted from
-  the database, only if the transfer worked. Without `ARCHIVE_SCP` nothing is deleted.
+- **Old data is deleted**: every hour the months older than 3 simulated years (`ARCHIVE_AFTER_DAYS=1095`; `0` = never)
+  are deleted from the database. With `ARCHIVE_SCP` they are first sent to the teachers by scp as compressed CSV (real
+  data and the sensor fault log), and only deleted if the transfer worked; without it they are deleted without a copy.
 
 ## Sensor faults
 

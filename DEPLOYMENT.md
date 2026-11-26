@@ -51,8 +51,8 @@ wall clock and stores everything in SQLite.
 - **A whole course (11 real weeks = 11 simulated years)**, measured with a city that records everything (every line,
   bike station and car park, 7 traffic and 7 pedestrian sensors, sensor faults on):
   - **Disk**: about 3 MB per simulated day, plus ~47 KB per simulated day for each traffic or pedestrian sensor (bikes
-    and car parks are most of it). Without archiving, **~13 GB per city** at the end of 11 weeks, plus ~190 MB per
-    sensor (with 100 + 100 sensors, ~50 GB). **With archiving** (`ARCHIVE_SCP`, below) only the last 3 simulated years
+    and car parks are most of it). Never deleting (`ARCHIVE_AFTER_DAYS=0`), **~13 GB per city** at the end of 11 weeks, plus ~190 MB per
+    sensor (with 100 + 100 sensors, ~50 GB). **By default** (`ARCHIVE_AFTER_DAYS`, below) only the last 3 simulated years
     stay: ~3.5 GB per city, plus ~50 MB per sensor (~14 GB with 100 + 100). SQLite does not shrink its file when rows are
     deleted, but it reuses the space: with archiving the file stops growing.
   - **Memory**: ~250 MB per city, stable (no growth over the simulated days). The teacher panel runs one reference city
@@ -82,8 +82,8 @@ SMARTCITY_TOKEN=change-me npm run serve   # http://localhost:8080
 | `CHECKPOINT_SECONDS` | `30` | Checkpoint interval |
 | `MAX_SENSORS` | `100` | Traffic and pedestrian sensors of each type per city (`409` beyond; `0` = no limit) |
 | `DOWNLOAD_MAX_DAYS` | `365` | Students only download the histories of the last N simulated days (`400` for an earlier `from`), so they have to store them periodically. The teacher key (`X-Raw-Key`) has no limit. `0` = no limit |
-| `ARCHIVE_SCP` | – | `user@host:/path/`: every hour, whole simulated months older than `ARCHIVE_AFTER_DAYS` go there as `<ARCHIVE_NAME>_<kind>_<YYYY-MM>.csv.gz` (real data without sensor faults, plus `faults`, the fault log) and are deleted **only after scp succeeds**. Empty = nothing is archived or deleted |
-| `ARCHIVE_AFTER_DAYS` | `1095` | Simulated days kept in the database (3 years = 3 real weeks) |
+| `ARCHIVE_AFTER_DAYS` | `1095` | Simulated days kept in the database (3 years = 3 real weeks). Every hour, whole simulated months older than that are deleted. `0` = never delete (the disk grows all course long) |
+| `ARCHIVE_SCP` | – | `user@host:/path/`: before deleting them, the old months are sent there as `<ARCHIVE_NAME>_<kind>_<YYYY-MM>.csv.gz` (real data without sensor faults, plus `faults`, the fault log), and they are deleted **only after scp succeeds** (if it fails, nothing is deleted and it is retried). Empty = deleted without a copy |
 | `ARCHIVE_NAME` | `smartcity-<seed>` | Prefix of the archived files: use one per city if several send to the same place |
 | `ARCHIVE_SSH_KEY` / `ARCHIVE_SSH_PORT` | – / `22` | Private key for scp (Docker: put it in `./archive-key/id_ed25519`, `chmod 600`; its public key in `~/.ssh/authorized_keys` of the destination) and port. The first connection trusts the destination host and remembers it (`ARCHIVE_DIR/known_hosts`) |
 | `ARCHIVE_DIR` | `<db folder>/archive` | Temporary folder for the files until they are sent |

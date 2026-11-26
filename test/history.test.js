@@ -109,3 +109,17 @@ test('old months are archived, sent and only then deleted', async () => {
     fs.rmSync(inbox, { recursive: true, force: true });
   }
 });
+
+test('without scp the old months are deleted without sending anything', async () => {
+  const dir = path.join(os.tmpdir(), `sin-scp-${process.pid}`);
+  const store = new Store();
+  store.checkpoint({}, { city: Array.from({ length: 120 }, (_, i) => cityRow(i * DAY)) });
+  const logs = [];
+  const archiver = new Archiver({ store, now: () => 120 * DAY, afterDays: 45, dir, log: (m) => logs.push(m) });
+  const done = await archiver.run(simDate);
+  assert.deepEqual(done.map((s) => `${s.kind} ${s.month} ${s.rows}`), ['city 2026-01 27', 'city 2026-02 28']);
+  assert.equal(store.count('city'), 65);
+  assert.equal(store.oldest('city'), '2026-03-01T00:00:00');
+  assert.equal(fs.existsSync(dir), false, 'sin scp no se escribe ningún archivo');
+  assert.match(logs[0], /sin ARCHIVE_SCP no se envía/);
+});

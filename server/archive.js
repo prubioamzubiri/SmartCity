@@ -1,11 +1,12 @@
-// Archivo de los históricos antiguos: lo que tiene más de `afterDays` días simulados se escribe en CSV comprimidos (un
-// archivo por tipo y mes simulado), se envía por scp a los profesores y, solo si el envío ha ido bien, se borra de la
-// base de datos. Así el disco no se llena en un curso entero y los profesores conservan todos los datos (los reales,
-// sin los fallos de los sensores, y el registro de los fallos).
+// Archivo de los históricos antiguos: lo que tiene más de `afterDays` días simulados se borra de la base de datos, por
+// meses simulados completos, para que el disco no se llene en un curso entero. Con scp configurado, antes se escribe en
+// CSV comprimidos (un archivo por tipo y mes), se envía a los profesores y solo se borra si el envío ha ido bien: así
+// conservan todos los datos (los reales, sin los fallos de los sensores, y el registro de los fallos). Sin scp se borra
+// sin más.
 //
-// Configuración (.env): ARCHIVE_SCP (destino, p. ej. profe@servidor:/datos/smartcity/; vacío = no se archiva ni se
-// borra nada), ARCHIVE_SSH_KEY (clave privada), ARCHIVE_SSH_PORT, ARCHIVE_NAME (prefijo de los archivos: un nombre por
-// ciudad), ARCHIVE_AFTER_DAYS y ARCHIVE_DIR (carpeta temporal).
+// Configuración (.env): ARCHIVE_AFTER_DAYS (0 = no se borra nunca), ARCHIVE_SCP (destino, p. ej.
+// profe@servidor:/datos/smartcity/; vacío = se borra sin enviar), ARCHIVE_SSH_KEY (clave privada), ARCHIVE_SSH_PORT,
+// ARCHIVE_NAME (prefijo de los archivos: un nombre por ciudad) y ARCHIVE_DIR (carpeta temporal).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,8 +36,9 @@ export function scpSend({ target, key, port = 22, knownHosts }) {
 }
 
 export class Archiver {
-  // `send(file)`: envía un archivo (scpSend en el servidor; otra función en los tests). `now()`: segundos simulados.
-  constructor({ store, now, send, afterDays, dir, name = 'smartcity', log = () => {}, maxPerRun = 12 }) {
+  // `send(file)`: envía un archivo (scpSend en el servidor; otra función en los tests); null = se borra sin enviar.
+  // `now()`: segundos simulados.
+  constructor({ store, now, send = null, afterDays, dir, name = 'smartcity', log = () => {}, maxPerRun = 12 }) {
     this.store = store;
     this.now = now;
     this.send = send;
@@ -46,7 +48,7 @@ export class Archiver {
     this.log = log;
     this.maxPerRun = maxPerRun;
     this.running = false;
-    fs.mkdirSync(dir, { recursive: true });
+    if (send) fs.mkdirSync(dir, { recursive: true });
   }
 
   // Fecha (AAAA-MM-DD) antes de la cual se archiva: el principio del mes que contiene «hace afterDays días».
@@ -69,6 +71,12 @@ export class Archiver {
           if (!oldest || oldest >= cutoff) break;
           const from = `${oldest.slice(0, 7)}-01`;
           const to = nextMonth(oldest);
+          if (!this.send) {
+            const rows = this.store.deleteRange(kind, from, to);
+            this.log(`Borrado ${kind} ${from.slice(0, 7)} (${rows} filas): más antiguo de ${this.afterDays} días simulados, sin ARCHIVE_SCP no se envía`);
+            sent.push({ kind, month: from.slice(0, 7), rows });
+            continue;
+          }
           const file = path.join(this.dir, `${this.name}_${kind}_${from.slice(0, 7)}.csv.gz`);
           // Los datos reales (sin fallos) y, aparte, el registro de los fallos: con los dos se reconstruye lo descargado.
           await pipeline(Readable.from(csvLines(TABLES[kind].columns, this.store.iterate(kind, { from, to }))), createGzip(), fs.createWriteStream(file));
