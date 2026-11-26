@@ -9,6 +9,8 @@ import { Store } from './store.js';
 import { applyFaultEnv, createFaults } from './faults.js';
 import { DEFAULT_SCALE, Runtime } from './runtime.js';
 import { createApp } from './app.js';
+import { Archiver, scpSend } from './archive.js';
+import { simDate } from '../src/traffic/demand.js';
 import { withBikeStations } from '../src/bikes/sharing.js';
 import { CONFIG } from '../src/config.js';
 
@@ -75,9 +77,51 @@ if (Object.keys(faultSettings).length) log(`Fallos de los sensores: ${JSON.strin
 if (CONFIG.faults.enabled && !env.RAW_DATA_KEY) {
   log('RAW_DATA_KEY no definido: todos reciben los datos con fallos de sensores (también la métrica del profesor)');
 }
+// Límites: días de histórico que descargan los alumnos y sensores por tipo (0 = sin límite).
+const limit = (name, fallback) => {
+  if (!env[name]) return fallback;
+  const value = Number(env[name]);
+  if (!Number.isInteger(value) || value < 0) {
+    console.error(`${name} debe ser un entero mayor o igual que 0: ${env[name]}`);
+    process.exit(1);
+  }
+  return value;
+};
+const downloadDays = limit('DOWNLOAD_MAX_DAYS', CONFIG.history.downloadDays);
+const maxSensors = limit('MAX_SENSORS', CONFIG.sensors.max);
 const server = http.createServer(createApp({
   runtime, store, token: env.SMARTCITY_TOKEN, corsOrigin: env.CORS_ORIGIN ?? '*', rawKey: env.RAW_DATA_KEY ?? '', faults,
+  downloadDays, maxSensors,
 }));
+log(`Descargas de los alumnos: ${downloadDays ? `últimos ${downloadDays} días simulados` : 'sin límite'} · sensores por tipo: ${maxSensors || 'sin límite'}`);
+
+// Lo antiguo se borra para que el disco no se llene; con ARCHIVE_SCP, antes se envía a los profesores (y si el envío
+// falla no se borra). ARCHIVE_AFTER_DAYS=0: no se borra nunca.
+let archiveTimer = null;
+const archiveDays = limit('ARCHIVE_AFTER_DAYS', CONFIG.history.archiveAfterDays);
+if (archiveDays > 0) {
+  const dir = env.ARCHIVE_DIR || path.join(path.dirname(dbFile), 'archive');
+  const archiver = new Archiver({
+    store,
+    now: () => runtime.engine.simTime,
+    afterDays: archiveDays,
+    dir,
+    name: env.ARCHIVE_NAME || `smartcity-${CONFIG.sim.seed}`,
+    send: env.ARCHIVE_SCP
+      ? scpSend({ target: env.ARCHIVE_SCP, key: env.ARCHIVE_SSH_KEY, port: limit('ARCHIVE_SSH_PORT', 22), knownHosts: path.join(dir, 'known_hosts') })
+      : null,
+    log,
+  });
+  const every = limit('ARCHIVE_CHECK_MINUTES', 60) * 60 * 1000 || 60 * 60 * 1000;
+  const runArchive = () => archiver.run(simDate).catch((err) => log(`Archivo: no se ha podido enviar (se reintenta en ${every / 60000} min; no se ha borrado lo que no se ha enviado): ${err.message}`));
+  archiveTimer = setInterval(runArchive, every);
+  setTimeout(runArchive, 60 * 1000); // primera pasada al minuto de arrancar
+  log(env.ARCHIVE_SCP
+    ? `Archivo: lo de más de ${archiveDays} días simulados se envía a ${env.ARCHIVE_SCP} y, si llega, se borra`
+    : `Archivo: lo de más de ${archiveDays} días simulados se borra (ARCHIVE_SCP no definido: no se guarda copia)`);
+} else {
+  log('ARCHIVE_AFTER_DAYS=0: los históricos no se borran nunca (el disco crece todo el curso)');
+}
 server.listen(port, () => log(`API en http://localhost:${port} · idioma ${lang} · escala ×${runtime.scale.toFixed(2)} · ${JSON.stringify(runtime.status())}`));
 
 const loop = runtime.start();
@@ -87,6 +131,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   log('Cerrando: guardando estado');
+  if (archiveTimer) clearInterval(archiveTimer);
   runtime.stop();
   await loop;
   server.close();

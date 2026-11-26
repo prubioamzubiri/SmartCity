@@ -443,6 +443,20 @@ and take the bus, the bike or walk (all at twice the price: 7.5 % fewer cars, at
 to an event look at the parkings around the venue (30 % of them leave the car at twice the price, at
 most half). High prices count as a cost for the citizens (`parking_premium` in `city.csv`).
 
+## History limits and archive
+
+The server keeps the course going for 11 weeks without filling the disk and makes the students run a real data pipeline
+(`.env`, see `DEPLOYMENT.md`):
+
+- **Students download only the last simulated year** (`DOWNLOAD_MAX_DAYS=365`, one real week) of the recorded
+  histories; anything older stops being available, so they have to download periodically (incrementally) and keep it
+  in their own system. `limits` in `GET /api/state` says from when. The teacher key (`RAW_DATA_KEY`, `X-Raw-Key`) and
+  the panel with it have no limit.
+- **At most `MAX_SENSORS` (100) sensors of each type** per city.
+- **Old data is deleted**: every hour the months older than 3 simulated years (`ARCHIVE_AFTER_DAYS=1095`; `0` = never)
+  are deleted from the database. With `ARCHIVE_SCP` they are first sent to the teachers by scp as compressed CSV (real
+  data and the sensor fault log), and only deleted if the transfer worked; without it they are deleted without a copy.
+
 ## Sensor faults
 
 Like real sensors, the data rarely comes out wrong (`server/faults.js`, `CONFIG.faults`): a value missing or impossible

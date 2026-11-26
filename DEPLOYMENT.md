@@ -43,12 +43,30 @@ wall clock and stores everything in SQLite.
   every `CHECKPOINT_SECONDS` (default 30) in one transaction together with the
   records produced since the previous checkpoint. After a restart or crash the
   server resumes from the last checkpoint and simulates up to "now"; because the
-  simulation is deterministic, the CSV is identical to an uninterrupted run. On
-  the real city it runs about 28× faster than the ×52 needed, so one day of
-  downtime takes roughly 50 minutes to recover. The API stays responsive and
+  simulation is deterministic, the CSV is identical to an uninterrupted run. See
+  «A whole course» below for how long it takes to catch up. The API stays responsive and
   `GET /api/state` reports `caughtUp` and `behindSimSeconds`.
 - **Requirements**: Node ≥ 24 (uses the built-in `node:sqlite`) and the map in
   `public/data/city.json` (`npm run fetch-osm`).
+- **A whole course (11 real weeks = 11 simulated years)**, measured with a city that records everything (every line,
+  bike station and car park, 7 traffic and 7 pedestrian sensors, sensor faults on):
+  - **Disk**: about 3 MB per simulated day, plus ~47 KB per simulated day for each traffic or pedestrian sensor (bikes
+    and car parks are most of it). Never deleting (`ARCHIVE_AFTER_DAYS=0`), **~13 GB per city** at the end of 11 weeks, plus ~190 MB per
+    sensor (with 100 + 100 sensors, ~50 GB). **By default** (`ARCHIVE_AFTER_DAYS`, below) only the last 3 simulated years
+    stay: ~3.5 GB per city, plus ~50 MB per sensor (~14 GB with 100 + 100). SQLite does not shrink its file when rows are
+    deleted, but it reuses the space: with archiving the file stops growing.
+  - **Memory**: ~250 MB per city, stable (no growth over the simulated days). The teacher panel runs one reference city
+    per group, so count two per group.
+  - **CPU**: with the default demand (3400 cars at the peak) one simulated weekday takes ~4 min of one core (route
+    recalculation with the traffic and car following are most of it). At ×52 a city needs **~15 % of a core**, and the
+    panel's reference city for that group as much again: **~0.3 cores per group**. Catching up after a stop goes only
+    **~7 times faster than real time** with a whole core: one day stopped ≈ 3.5 h to catch up (more if several cities
+    catch up at once on the same cores). Avoid long stops; restart quickly after an update.
+  - **Dates**: holidays (Easter included), events and weather are generated for any year; tested up to 2040, and a
+    city crossing from 2036 into 2037.
+  - **Large databases**: `/api/state` keeps the row counts in memory, and CSV downloads read by batches from an index,
+    so a month of one station takes milliseconds and a full year of every bike station a few seconds even with ~26
+    million rows.
 
 ```sh
 SMARTCITY_TOKEN=change-me npm run serve   # http://localhost:8080
@@ -62,6 +80,13 @@ SMARTCITY_TOKEN=change-me npm run serve   # http://localhost:8080
 | `SMARTCITY_TOKEN` | – | Optional bearer token for writes. Without it, anyone can modify the city |
 | `CORS_ORIGIN` | `*` | Allowed browser origin (e.g. the GitHub Pages URL) |
 | `CHECKPOINT_SECONDS` | `30` | Checkpoint interval |
+| `MAX_SENSORS` | `100` | Traffic and pedestrian sensors of each type per city (`409` beyond; `0` = no limit) |
+| `DOWNLOAD_MAX_DAYS` | `365` | Students only download the histories of the last N simulated days (`400` for an earlier `from`), so they have to store them periodically. The teacher key (`X-Raw-Key`) has no limit. `0` = no limit |
+| `ARCHIVE_AFTER_DAYS` | `1095` | Simulated days kept in the database (3 years = 3 real weeks). Every hour, whole simulated months older than that are deleted. `0` = never delete (the disk grows all course long) |
+| `ARCHIVE_SCP` | – | `user@host:/path/`: before deleting them, the old months are sent there as `<ARCHIVE_NAME>_<kind>_<YYYY-MM>.csv.gz` (real data without sensor faults, plus `faults`, the fault log), and they are deleted **only after scp succeeds** (if it fails, nothing is deleted and it is retried). Empty = deleted without a copy |
+| `ARCHIVE_NAME` | `smartcity-<seed>` | Prefix of the archived files: use one per city if several send to the same place |
+| `ARCHIVE_SSH_KEY` / `ARCHIVE_SSH_PORT` | – / `22` | Private key for scp (Docker: put it in `./archive-key/id_ed25519`, `chmod 600`; its public key in `~/.ssh/authorized_keys` of the destination) and port. The first connection trusts the destination host and remembers it (`ARCHIVE_DIR/known_hosts`) |
+| `ARCHIVE_DIR` | `<db folder>/archive` | Temporary folder for the files until they are sent |
 | `SMARTCITY_LANG` | `es` | Language of the service: `es` (Spanish), `eu` (Basque) or `en` (English). See README, «Languages» |
 
 ## API

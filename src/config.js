@@ -381,9 +381,17 @@ export const CONFIG = {
   },
 
   sensors: {
+    max: 100, // sensores de cada tipo (tráfico, peatones) por ciudad (MAX_SENSORS; 0 = sin límite)
     bucketSeconds: 300,
     snapDistance: 30,
     storageKey: 'smartcity.sensors',
+  },
+
+  // Históricos (servidor): los alumnos descargan solo los últimos `downloadDays` días simulados (DOWNLOAD_MAX_DAYS) y
+  // lo anterior a `archiveAfterDays` se envía a los profesores por scp y se borra (ARCHIVE_*; ver server/archive.js).
+  history: {
+    downloadDays: 365,
+    archiveAfterDays: 3 * 365,
   },
 
   // URL de la API del servidor de simulación (VITE_API_URL en la compilación o la que se escriba en el panel).

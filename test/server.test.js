@@ -279,3 +279,38 @@ test('CSV exports read in batches, keep the order and always end even while rows
   assert.equal(l2.length, 150);
   assert.ok(l2.every((r) => r.line_id === 'L2'));
 });
+
+test('a failed save keeps its records for the next one, and the loop survives errors', async () => {
+  const now = clock();
+  const ref = setup(new Store(), now);
+  run(ref, now, CHUNK);
+  const expected = csv(ref.store, 'traffic');
+
+  const now2 = clock();
+  const store = new Store();
+  const runtime = setup(store, now2);
+  const real = store.checkpoint.bind(store);
+  let fail = 1;
+  store.checkpoint = (...args) => {
+    if (fail-- > 0) throw new Error('disco lleno');
+    return real(...args);
+  };
+  now2.advance(CHUNK);
+  while (!runtime.tick()) { /* recuperación */ }
+  assert.throws(() => runtime.checkpoint(), /disco lleno/);
+  runtime.checkpoint(); // el siguiente intento guarda también lo que no se pudo guardar
+  assert.deepEqual(csv(store, 'traffic'), expected, 'sin huecos en el histórico');
+
+  // El bucle registra el error y sigue (no tumba el proceso).
+  const logs = [];
+  const broken = setup(new Store(), clock());
+  broken.log = (m) => logs.push(m);
+  broken.tick = () => { throw new Error('fallo raro'); };
+  const loop = broken.start();
+  await new Promise((r) => setTimeout(r, 50));
+  broken.running = false;
+  assert.match(logs[0], /fallo raro/);
+  assert.equal(broken.lastError.message, 'fallo raro');
+  broken.tick = () => true;
+  await Promise.race([loop, new Promise((r) => setTimeout(r, 6000))]);
+});

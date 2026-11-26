@@ -4,6 +4,7 @@ import { simDate } from '../src/traffic/demand.js';
 // Una semana real equivale a un año simulado.
 export const DEFAULT_SCALE = 365 / 7;
 
+const RETRY_MS = 5000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -50,8 +51,21 @@ export class Runtime {
     return caughtUp;
   }
 
+  // Si guardar falla (disco lleno, base de datos bloqueada...), los registros sacados del motor se guardan para el
+  // siguiente intento: si no, se perderían y quedaría un hueco en los históricos aunque la ciudad siguiera.
   checkpoint() {
-    this.store.checkpoint(this.engine.snapshot(), this.engine.drainRecords(), this.now());
+    const records = this.engine.drainRecords();
+    if (this.unsaved) {
+      for (const [kind, rows] of Object.entries(records)) (this.unsaved[kind] ??= []).push(...rows);
+    }
+    const batch = this.unsaved ?? records;
+    try {
+      this.store.checkpoint(this.engine.snapshot(), batch, this.now());
+    } catch (err) {
+      this.unsaved = batch;
+      throw err;
+    }
+    this.unsaved = null;
     this.lastCheckpoint = this.now();
   }
 
@@ -75,16 +89,35 @@ export class Runtime {
     };
   }
 
+  // Un error al simular o al guardar no tumba el servidor (la API sigue respondiendo): se registra y se reintenta.
+  // Lo pendiente de guardar no se pierde (ver checkpoint).
   async start() {
     this.running = true;
+    let lastError = '';
     while (this.running) {
-      const caughtUp = this.tick();
+      let caughtUp;
+      try {
+        caughtUp = this.tick();
+        lastError = '';
+      } catch (err) {
+        const text = err?.stack ?? String(err);
+        if (text !== lastError) this.log(`Error en la simulación (se reintenta cada ${RETRY_MS / 1000} s): ${text}`);
+        lastError = text;
+        this.lastError = { message: err?.message ?? String(err), at: this.now() };
+        await sleep(RETRY_MS);
+        continue;
+      }
+      this.lastError = null;
       await (caughtUp ? sleep(100) : yieldToEventLoop());
     }
   }
 
   stop() {
     this.running = false;
-    this.checkpoint();
+    try {
+      this.checkpoint();
+    } catch (err) {
+      this.log(`No se ha podido guardar al cerrar: ${err.message}`);
+    }
   }
 }
