@@ -20,11 +20,20 @@ services:
       SENSOR_COORD_RATE: ${SENSOR_COORD_RATE:-}
       SENSOR_LIVE_RATE: ${SENSOR_LIVE_RATE:-}
       DB_FILE: /data/smartcity.db
+      MAX_SENSORS: ${MAX_SENSORS:-} # sensores de cada tipo por ciudad (vacío = 100; 0 = sin límite)
+      DOWNLOAD_MAX_DAYS: ${DOWNLOAD_MAX_DAYS:-} # días simulados que descargan los alumnos (vacío = 365; 0 = todos)
+      ARCHIVE_SCP: ${ARCHIVE_SCP:-} # destino scp de lo antiguo (vacío = no se archiva ni se borra)
+      ARCHIVE_AFTER_DAYS: ${ARCHIVE_AFTER_DAYS:-} # días simulados que se conservan (vacío = 1095, 3 años)
+      ARCHIVE_SSH_PORT: ${ARCHIVE_SSH_PORT:-}
+      ARCHIVE_NAME: ${ARCHIVE_NAME:-} # prefijo de los archivos: uno distinto por ciudad (vacío = smartcity-<semilla>)
+      ARCHIVE_SSH_KEY: /run/archive/id_ed25519
     # Para llegar a un Ollama o LM Studio que corre en el propio equipo: http://host.docker.internal:<puerto>
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - sim-data:/data
+      # Clave privada para el scp del archivo (ARCHIVE_SCP): ./archive-key/id_ed25519 (chmod 600)
+      - ${ARCHIVE_KEY_DIR:-./archive-key}:/run/archive:ro
     stop_grace_period: 30s # deja tiempo para guardar el estado al parar
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

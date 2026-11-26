@@ -39,7 +39,7 @@ const csvSafe = (v) => {
 
 // Líneas CSV agrupadas en bloques de ~64 KB: menos trozos que mandar y menos pausas que esperar.
 // El día de la semana se guarda en castellano y sale en el idioma del servicio.
-function* csvLines(columns, rows, chunkSize = 65536) {
+export function* csvLines(columns, rows, chunkSize = 65536) {
   let chunk = `${columns.join(',')}\n`;
   for (const row of rows) {
     chunk += `${columns.map((c) => csvSafe(c === 'weekday' ? translateWeekday(row[c]) : row[c])).join(',')}\n`;
@@ -299,9 +299,12 @@ const docsFileFor = (lang) => new URL(lang === 'es' ? '../docs/API.md' : `../doc
 // `rawKey`: clave con la que el profesor (cabecera X-Raw-Key) recibe los datos sin los fallos de los sensores.
 // `faults`: fallos de los sensores (server/faults.js); sin él, los datos salen tal cual.
 // `chat`: chatbot de la ciudad (server/chat.js); lo configuran los alumnos con su token.
+// `downloadDays`: los alumnos solo descargan los históricos de los últimos tantos días simulados (0 = todos): así
+// tienen que ir guardándolos en su sistema. La clave del profesor (X-Raw-Key) no tiene límite.
+// `maxSensors`: sensores de cada tipo (tráfico, peatones) que puede tener la ciudad (0 = sin límite).
 export function createApp({
   runtime, store, token = '', corsOrigin = '*', docsFile = null, rawKey = '', faults = createFaults({ config: { enabled: false } }),
-  chat = null,
+  chat = null, downloadDays = CONFIG.history.downloadDays, maxSensors = CONFIG.sensors.max,
 }) {
   const tokenHash = token ? digest(token) : null;
   const chatbot = chat ?? new Chat({ store, summary: () => citySummary() });
@@ -393,6 +396,11 @@ export function createApp({
         })),
       },
       bikes: engine.bikes.state(),
+      // Límites de esta ciudad: desde cuándo se pueden descargar los históricos y cuántos sensores de cada tipo caben.
+      limits: {
+        downloadDays, maxSensors,
+        downloadFrom: downloadDays > 0 ? iso(Math.max(0, runtime.engine.simTime - downloadDays * 86400)) : null,
+      },
       records: { traffic: store.count('traffic'), parking: store.count('parking'), pedestrians: store.count('pedestrians'), buses: store.count('buses'), bikes: store.count('bikes'), city: store.count('city') },
     };
   };
@@ -556,12 +564,20 @@ export function createApp({
 
     if (method === 'GET' && CSV_EXPORTS[pathname]) {
       const { kind, columns, filename } = CSV_EXPORTS[pathname];
+      const filters = exportFilters(url);
+      const headers = { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename()}.csv"` };
+      if (!clean(req) && downloadDays > 0) {
+        // Solo el último tramo: sin `from` empieza ahí; un `from` anterior es un error que dice desde cuándo hay datos.
+        const earliest = iso(Math.max(0, runtime.engine.simTime - downloadDays * 86400));
+        if (!filters.from) filters.from = earliest;
+        else if (simSecondsOf(filters.from) < simSecondsOf(earliest)) {
+          throw new HttpError(400, t('Solo se pueden descargar los últimos {days} días simulados: from debe ser {earliest} o posterior', { days: downloadDays, earliest }));
+        }
+        headers['X-Data-From'] = earliest;
+      }
       // Los históricos salen con los fallos que se anotaron al grabarlos (aunque luego cambien las frecuencias).
-      const rows = clean(req) ? store.iterate(kind, exportFilters(url)) : store.iterateShown(kind, exportFilters(url));
-      res.writeHead(200, {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${filename()}.csv"`,
-      });
+      const rows = clean(req) ? store.iterate(kind, filters) : store.iterateShown(kind, filters);
+      res.writeHead(200, headers);
       await pipeline(Readable.from(csvLines(columns, rows)), res);
       return undefined;
     }
@@ -571,6 +587,9 @@ export function createApp({
       const body = await readJson(req);
       const { x, z } = pointOf((key) => body[key]);
       const name = typeof body.name === 'string' ? body.name.slice(0, 60) : '';
+      if (maxSensors > 0 && runtime.engine.sensors.sensors.length >= maxSensors) {
+        throw new HttpError(409, t('Límite de sensores alcanzado ({max} de este tipo): borra alguno antes de poner otro', { max: maxSensors }));
+      }
       const sensor = runtime.mutate((e) => e.sensors.add(x, z, name));
       if (!sensor) throw new HttpError(422, t('No hay ninguna calle cerca de esa posición'));
       return send(201, { id: sensor.id, name: sensor.name, x: sensor.x, z: sensor.z });
@@ -581,6 +600,9 @@ export function createApp({
       const body = await readJson(req);
       const { x, z } = pointOf((key) => body[key]);
       const name = typeof body.name === 'string' ? body.name.slice(0, 60) : '';
+      if (maxSensors > 0 && runtime.engine.pedSensors.sensors.length >= maxSensors) {
+        throw new HttpError(409, t('Límite de sensores alcanzado ({max} de este tipo): borra alguno antes de poner otro', { max: maxSensors }));
+      }
       const sensor = runtime.mutate((e) => e.pedSensors.add(x, z, name));
       if (!sensor) throw new HttpError(422, t('No hay ninguna calle cerca de esa posición'));
       return send(201, { id: sensor.id, name: sensor.name, x: sensor.x, z: sensor.z });
@@ -919,6 +941,7 @@ export function createApp({
     res.setHeader('Access-Control-Allow-Origin', corsOrigin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Data-From');
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();

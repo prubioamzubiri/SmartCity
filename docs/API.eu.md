@@ -138,6 +138,13 @@ hastean.
 Zutabeen izenak eta kodeak berdinak dira hizkuntza guztietan; `weekday` zutabea zerbitzuaren hizkuntzan dator.
 `PUT …/tracked` bakoitzak aurreko zerrenda **ordezkatzen** du: bidali grabatu nahi dituzuen id guztiak.
 
+**Azken urtea bakarrik deskargatzen da.** Taulako historikoak (ez eguraldia ezta ekitaldiak ere) **azken 365 egun
+simulatuetakoak** (aste erreal bat) bakarrik deskarga daitezke: `from` gabe hortik hasten da, eta aurreagoko `from` batek
+`400` erantzuten du datuak noiztik dauden adieraziz. `GET /api/state`-ko `limits.downloadFrom`-ek (eta deskarga
+bakoitzaren `X-Data-From` goiburuak) noiztik dion. Aurrekoa **eskuragarri egoteari uzten dio**: gorde zuen sisteman
+aldizkako deskargekin (inkrementalak, duzuen azken errenkadatik). Hiri bakoitzak gehienez **mota bakoitzeko 100 sentsore**
+onartzen ditu (`limits.maxSensors`; gehiagorekin, `POST`-ek `409` erantzuten du).
+
 ```sh
 curl -o trafikoa.csv "http://localhost:8080/api/traffic.csv?from=2026-01-05T00:00&to=2026-02-01T00:00"
 ```

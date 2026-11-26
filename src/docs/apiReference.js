@@ -23,7 +23,14 @@ const RANGE = [
   { name: 'from', in: 'query', type: 'string', example: '2026-01-05T00:00', desc: L('Desde esta hora simulada, incluida (AAAA-MM-DD[THH:MM])', 'Ordu simulatu honetatik, barne (UUUU-HH-EE[TOO:MM])', 'From this simulated time, included (YYYY-MM-DD[THH:MM])') },
   { name: 'to', in: 'query', type: 'string', desc: L('Hasta esta hora simulada, excluida', 'Ordu simulatu honetara arte, kanpoan', 'Up to this simulated time, excluded') },
 ];
-const HISTORY = (idDesc) => [...RANGE, { name: 'id', in: 'query', type: 'string', desc: idDesc }];
+// Los históricos grabados solo se descargan del último año simulado (DOWNLOAD_MAX_DAYS): lo anterior hay que guardarlo.
+const LAST_YEAR = [
+  { name: 'from', in: 'query', type: 'string', desc: L('Desde esta hora simulada, incluida. Como mucho hace 365 días simulados (limits.downloadFrom de /api/state); vacío = desde ahí',
+    'Ordu simulatu honetatik, barne. Gehienez duela 365 egun simulatu (/api/state-ko limits.downloadFrom); hutsik = hortik',
+    'From this simulated time, included. At most 365 simulated days ago (limits.downloadFrom in /api/state); empty = from there') },
+  RANGE[1],
+];
+const HISTORY = (idDesc) => [...LAST_YEAR, { name: 'id', in: 'query', type: 'string', desc: idDesc }];
 const TRACKED_BODY = (example, what) => ({
   example: { ids: example },
   fields: [{ name: 'ids', type: 'array', required: true, desc: L(`Todos los ${what.es} que se graban (sustituye la lista anterior)`, `Grabatzen diren ${what.eu} guztiak (aurreko zerrenda ordezkatzen du)`, `All the ${what.en} that are recorded (replaces the previous list)`) }],
@@ -32,6 +39,8 @@ const ID = (name, example, desc) => ({ name, in: 'path', type: 'string', require
 
 const R = {
   ok: L('Correcto', 'Ondo', 'OK'),
+  oldFrom: L('Fecha no válida o anterior al último año simulado (el mensaje dice desde cuándo hay datos)', 'Data baliogabea edo azken urte simulatua baino lehenagokoa (mezuak dio noiztik dauden datuak)', 'Invalid date, or earlier than the last simulated year (the message says since when there is data)'),
+  sensorLimit: L('Límite de sensores de este tipo alcanzado (limits.maxSensors)', 'Mota honetako sentsoreen mugara iritsi da (limits.maxSensors)', 'Limit of sensors of this type reached (limits.maxSensors)'),
   created: L('Creado', 'Sortuta', 'Created'),
   bad: L('Datos no válidos (el mensaje dice cuál)', 'Datu baliogabeak (mezuak dio zein)', 'Invalid data (the message says which)'),
   token: L('Falta el token o no es válido', 'Tokena falta da edo ez da baliozkoa', 'The token is missing or not valid'),
@@ -266,7 +275,7 @@ export const ENDPOINTS = [
       '5 minuturo: autobusak, bidaiariak, edukiera, okupazioa, beteak, zain, autobusik gabe geratzen den jendea (unserved) eta flota.',
       'Every 5 min: buses, passengers, capacity, occupancy, full, waiting, people left without a bus (unserved) and fleet.'),
     params: HISTORY(L('Solo esta línea (L1…)', 'Linea hau bakarrik (L1…)', 'Only this line (L1…)')),
-    responses: [{ status: 400, desc: R.bad }],
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
 
   // --- Bicis ---
@@ -316,7 +325,7 @@ export const ENDPOINTS = [
     summary: L('Histórico de los puestos grabados', 'Grabatutako postuen historikoa', 'History of the recorded stations'),
     desc: L('Cada 15 min: bicis, anclajes libres, bicis cogidas y devueltas, ocupación.', '15 minuturo: bizikletak, aingura libreak, hartutako eta itzulitako bizikletak, okupazioa.', 'Every 15 min: bikes, free docks, bikes taken and returned, occupancy.'),
     params: HISTORY(L('Solo este puesto', 'Postu hau bakarrik', 'Only this station')),
-    responses: [{ status: 400, desc: R.bad }],
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
 
   // --- Parkings ---
@@ -347,7 +356,7 @@ export const ENDPOINTS = [
     summary: L('Histórico de los parkings grabados', 'Grabatutako aparkalekuen historikoa', 'History of the recorded car parks'),
     desc: L('Ocupación de cada parking grabado a lo largo del tiempo.', 'Grabatutako aparkaleku bakoitzaren okupazioa denboran zehar.', 'Occupancy of each recorded car park over time.'),
     params: HISTORY(L('Solo este parking', 'Aparkaleku hau bakarrik', 'Only this car park')),
-    responses: [{ status: 400, desc: R.bad }],
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
 
   // --- Sensores ---
@@ -361,7 +370,7 @@ export const ENDPOINTS = [
       example: { lat: 43.3166, lon: -1.98, name: 'Boulevard' },
       fields: bodyPoint([{ name: 'name', type: 'string', desc: L('Nombre (opcional)', 'Izena (aukerakoa)', 'Name (optional)') }]),
     },
-    responses: [{ status: 201, desc: R.created }, { status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 422, desc: L('No hay ninguna calle cerca', 'Ez dago kalerik inguruan', 'No street nearby') }],
+    responses: [{ status: 201, desc: R.created }, { status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 409, desc: R.sensorLimit }, { status: 422, desc: L('No hay ninguna calle cerca', 'Ez dago kalerik inguruan', 'No street nearby') }],
   },
   {
     group: 'sensors', method: 'PATCH', path: '/api/sensors/{id}', auth: true,
@@ -382,7 +391,7 @@ export const ENDPOINTS = [
     summary: L('Lo que han contado los sensores de tráfico', 'Trafiko-sentsoreek zenbatutakoa', 'What the traffic sensors counted'),
     desc: L('Cada 5 min: coches (total y por sentido) y velocidad media.', '5 minuturo: autoak (guztira eta noranzkoka) eta batez besteko abiadura.', 'Every 5 min: cars (total and per direction) and average speed.'),
     params: HISTORY(L('Solo este sensor (S1…)', 'Sentsore hau bakarrik (S1…)', 'Only this sensor (S1…)')),
-    responses: [{ status: 400, desc: R.bad }],
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
   {
     group: 'sensors', method: 'POST', path: '/api/pedestrian-sensors', auth: true,
@@ -392,7 +401,7 @@ export const ENDPOINTS = [
       example: { lat: 43.3166, lon: -1.98, name: 'Plaza' },
       fields: bodyPoint([{ name: 'name', type: 'string', desc: L('Nombre (opcional)', 'Izena (aukerakoa)', 'Name (optional)') }]),
     },
-    responses: [{ status: 201, desc: R.created }, { status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 422, desc: L('No hay ninguna calle cerca', 'Ez dago kalerik inguruan', 'No street nearby') }],
+    responses: [{ status: 201, desc: R.created }, { status: 400, desc: R.bad }, { status: 401, desc: R.token }, { status: 409, desc: R.sensorLimit }, { status: 422, desc: L('No hay ninguna calle cerca', 'Ez dago kalerik inguruan', 'No street nearby') }],
   },
   {
     group: 'sensors', method: 'PATCH', path: '/api/pedestrian-sensors/{id}', auth: true,
@@ -413,7 +422,7 @@ export const ENDPOINTS = [
     summary: L('Lo que han contado los sensores de peatones', 'Oinezkoen sentsoreek zenbatutakoa', 'What the pedestrian sensors counted'),
     desc: L('Cada 5 min: peatones (andando y cruzando) y presentes.', '5 minuturo: oinezkoak (oinez eta zeharkatzen) eta bertan daudenak.', 'Every 5 min: pedestrians (walking and crossing) and present.'),
     params: HISTORY(L('Solo este sensor (P1…)', 'Sentsore hau bakarrik (P1…)', 'Only this sensor (P1…)')),
-    responses: [{ status: 400, desc: R.bad }],
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
   {
     group: 'sensors', method: 'GET', path: '/api/pedestrians',
@@ -468,8 +477,8 @@ export const ENDPOINTS = [
     desc: L('Cada 5 min, desde que arranca el servidor: coches, velocidad, autobuses, bicis, parkings, calles cortadas, viajes (duración, retraso, perdidos), gente sin autobús, esperas de los peatones y más.',
       '5 minuturo, zerbitzaria abiarazten denetik: autoak, abiadura, autobusak, bizikletak, aparkalekuak, itxitako kaleak, bidaiak (iraupena, atzerapena, galduak), autobusik gabeko jendea, oinezkoen itxaronaldiak eta gehiago.',
       'Every 5 min, since the server started: cars, speed, buses, bikes, car parks, closed streets, trips (duration, delay, lost), people without a bus, pedestrian waits and more.'),
-    params: RANGE,
-    responses: [{ status: 400, desc: R.bad }],
+    params: LAST_YEAR,
+    responses: [{ status: 400, desc: R.oldFrom }],
   },
   {
     group: 'city', method: 'PUT', path: '/api/params',

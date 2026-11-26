@@ -69,7 +69,7 @@ CREATE INDEX IF NOT EXISTS fault_kind_time ON fault_records (kind, timestamp);
 // `column_name` = * cuando falta la fila entera (el sensor no envió nada).
 export const FAULT_COLUMNS = ['timestamp', 'kind', 'entity_id', 'column_name', 'dato_real', 'dato_mostrado'];
 
-const TABLES = {
+export const TABLES = {
   traffic: { table: 'traffic_records', columns: TRAFFIC_COLUMNS, idColumn: 'sensor_id' },
   parking: { table: 'parking_records', columns: PARKING_COLUMNS, idColumn: 'parking_id' },
   pedestrians: { table: 'pedestrian_records', columns: PEDESTRIAN_COLUMNS, idColumn: 'sensor_id' },
@@ -232,6 +232,18 @@ export class Store {
       if (rows.length >= batch) yield* shown();
     }
     if (rows.length) yield* shown();
+  }
+
+  // Marca de tiempo de la fila más antigua de un tipo (null si no hay ninguna).
+  oldest(kind) {
+    return this.db.prepare(`SELECT MIN(timestamp) AS ts FROM ${TABLES[kind].table}`).get().ts ?? null;
+  }
+
+  // Borra las filas de [from, to) de un tipo (ya archivadas). Devuelve cuántas.
+  deleteRange(kind, from, to) {
+    const { changes } = this.db.prepare(`DELETE FROM ${TABLES[kind].table} WHERE timestamp >= ? AND timestamp < ?`).run(from, to);
+    if (this.counts[kind] !== undefined) this.counts[kind] -= Number(changes);
+    return Number(changes);
   }
 
   count(kind) {

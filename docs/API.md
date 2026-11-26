@@ -134,6 +134,13 @@ hayáis activado**, y **desde que los activáis** (no hay pasado anterior): acti
 Los nombres de las columnas y los códigos son los mismos en todos los idiomas; la columna `weekday` sale en el idioma del
 servicio. Cada `PUT …/tracked` **sustituye** la lista anterior: enviad todos los ids que queráis grabar.
 
+**Solo se descarga el último año.** Los históricos de la tabla (no el tiempo ni los eventos) solo se pueden descargar de
+los **últimos 365 días simulados** (una semana real): sin `from` empieza ahí, y un `from` anterior responde `400` con la
+fecha desde la que hay datos. `limits.downloadFrom` de `GET /api/state` (y la cabecera `X-Data-From` de cada descarga)
+dice desde cuándo. Lo anterior **deja de estar disponible**: guardadlo en vuestro sistema con descargas periódicas
+(incrementales, desde la última fila que tengáis). Cada ciudad admite como mucho **100 sensores de cada tipo**
+(`limits.maxSensors`; con más, `POST` responde `409`).
+
 ```sh
 curl -o trafico.csv "http://localhost:8080/api/traffic.csv?from=2026-01-05T00:00&to=2026-02-01T00:00"
 ```

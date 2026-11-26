@@ -135,6 +135,13 @@ recorded**, and **from the moment you enable them** (there is no earlier past): 
 Column names and codes are the same in every language; the `weekday` column comes in the language of the service.
 Each `PUT …/tracked` **replaces** the previous list: send all the ids you want to record.
 
+**Only the last year can be downloaded.** The histories of the table (not the weather or the events) can only be
+downloaded for the **last 365 simulated days** (one real week): without `from` they start there, and an earlier `from`
+answers `400` with the date the data starts from. `limits.downloadFrom` in `GET /api/state` (and the `X-Data-From`
+header of each download) says since when. Anything older **stops being available**: keep it in your system with periodic
+downloads (incremental, from the last row you have). Each city allows at most **100 sensors of each type**
+(`limits.maxSensors`; with more, `POST` answers `409`).
+
 ```sh
 curl -o traffic.csv "http://localhost:8080/api/traffic.csv?from=2026-01-05T00:00&to=2026-02-01T00:00"
 ```

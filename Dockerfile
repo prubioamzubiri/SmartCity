@@ -1,5 +1,7 @@
 FROM node:24-slim
 WORKDIR /app
+# scp para enviar a los profesores los históricos antiguos (ARCHIVE_SCP)
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production DB_FILE=/data/smartcity.db CITY_FILE=/app/public/data/city.json PORT=8080
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

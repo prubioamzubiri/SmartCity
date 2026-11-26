@@ -21,6 +21,7 @@ export function createDataTab(ctx) {
   const sensor = el('select', {}, el('option', { value: '', textContent: t('Todos') }));
   const counts = new Map();
   const buttons = [];
+  const limitHint = hint('');
 
   function download(d) {
     try {
@@ -45,7 +46,8 @@ export function createDataTab(ctx) {
     card(cardTitle(t('Periodo')),
       el('div', { class: 'ui-grid2' }, field(t('Desde'), from), field(t('Hasta (incluido)'), to)),
       field(t('Sensor (tráfico y peatones)'), sensor),
-      hint(t('Vacío = todo. Las fechas son simuladas. Para muchos datos, mejor por periodos: es más rápido.'))),
+      hint(t('Vacío = todo. Las fechas son simuladas. Para muchos datos, mejor por periodos: es más rápido.')),
+      limitHint),
     card(cardTitle(t('Descargar CSV')), grid),
     card(cardTitle(t('Desde un programa')),
       hint(t('Todo lo que se hace en este panel se puede hacer también desde un programa con la API: leer el estado, descargar los históricos y cambiar la ciudad.')),
@@ -56,6 +58,11 @@ export function createDataTab(ctx) {
   return {
     node,
     onState(s) {
+      // Solo se descarga el último tramo (DOWNLOAD_MAX_DAYS): lo anterior hay que haberlo guardado antes.
+      const since = s.limits?.downloadFrom;
+      limitHint.textContent = since ? t('Solo se pueden descargar los últimos {days} días simulados (desde el {date}): guardad los datos en vuestro sistema antes de que dejen de estar disponibles.', { days: s.limits.downloadDays, date: since.slice(0, 10) }) : '';
+      limitHint.hidden = !since;
+      from.min = since ? since.slice(0, 10) : '';
       for (const d of DOWNLOADS) if (d.records) counts.get(d.kind).textContent = t('{v} filas', { v: (s.records[d.records] ?? 0).toLocaleString(locale()) });
       for (const b of buttons) b.disabled = false;
       const current = sensor.value;
