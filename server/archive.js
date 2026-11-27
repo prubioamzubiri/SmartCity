@@ -4,9 +4,11 @@
 // conservan todos los datos (los reales, sin los fallos de los sensores, y el registro de los fallos). Sin scp se borra
 // sin más.
 //
-// Configuración (.env): ARCHIVE_AFTER_DAYS (0 = no se borra nunca), ARCHIVE_SCP (destino, p. ej.
-// profe@servidor:/datos/smartcity/; vacío = se borra sin enviar), ARCHIVE_SSH_KEY (clave privada), ARCHIVE_SSH_PORT,
-// ARCHIVE_NAME (prefijo de los archivos: un nombre por ciudad) y ARCHIVE_DIR (carpeta temporal).
+// Configuración (.env): ARCHIVE_AFTER_DAYS (0 = no se borra nunca); el destino, con ARCHIVE_HOST, ARCHIVE_USER y
+// ARCHIVE_PATH (o todo junto en ARCHIVE_SCP=usuario@servidor:/carpeta/; sin destino se borra sin enviar);
+// ARCHIVE_SSH_KEY (la clave privada en una línea: en base64 o con los saltos como \n; o ARCHIVE_SSH_KEY_FILE, la
+// ruta de un archivo con ella), ARCHIVE_SSH_PORT, ARCHIVE_NAME (prefijo de los archivos: un nombre por ciudad) y
+// ARCHIVE_DIR (carpeta temporal).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,13 +25,83 @@ const nextMonth = (ts) => {
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 };
 
+// Destino del archivo a partir del .env: { user, host, path, port, target, key } o null si no hay destino.
+// `key` es la ruta de la clave privada: si viene en ARCHIVE_SSH_KEY se escribe en `dir/ssh_key` (permisos 600).
+export function archiveTarget(env, dir) {
+  let user;
+  let host;
+  let remotePath;
+  if (env.ARCHIVE_HOST) {
+    if (!env.ARCHIVE_USER) throw new Error('ARCHIVE_HOST necesita también ARCHIVE_USER (el usuario del servidor de destino)');
+    user = env.ARCHIVE_USER;
+    host = env.ARCHIVE_HOST;
+    remotePath = env.ARCHIVE_PATH ?? '';
+  } else if (env.ARCHIVE_SCP) {
+    const match = /^(?:([^@]+)@)?([^:]+):(.*)$/.exec(env.ARCHIVE_SCP);
+    if (!match) throw new Error(`ARCHIVE_SCP debe ser usuario@servidor:/carpeta/ (es: ${env.ARCHIVE_SCP})`);
+    [, user, host, remotePath] = match;
+  } else {
+    return null;
+  }
+  const port = Number(env.ARCHIVE_SSH_PORT || 22);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`ARCHIVE_SSH_PORT no válido: ${env.ARCHIVE_SSH_PORT}`);
+  return {
+    user, host, path: remotePath, port,
+    target: `${user ? `${user}@` : ''}${host}:${remotePath}`,
+    key: archiveKey(env, dir),
+  };
+}
+
+// Clave privada: el contenido en ARCHIVE_SSH_KEY (base64 o PEM con \n), o un archivo (ARCHIVE_SSH_KEY_FILE, o
+// ARCHIVE_SSH_KEY con una ruta, como antes). null = la del usuario por defecto.
+function archiveKey(env, dir) {
+  const value = (env.ARCHIVE_SSH_KEY ?? '').trim();
+  if (value && !value.startsWith('/')) {
+    let pem = value.includes('PRIVATE KEY') ? value.replace(/\\n/g, '\n') : Buffer.from(value, 'base64').toString('utf8');
+    if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem)) {
+      throw new Error('ARCHIVE_SSH_KEY no parece una clave privada: pega el archivo en base64 (base64 -w0 clave) o con los saltos de línea como \\n');
+    }
+    if (!pem.endsWith('\n')) pem += '\n';
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'ssh_key');
+    fs.writeFileSync(file, pem, { mode: 0o600 });
+    fs.chmodSync(file, 0o600);
+    return file;
+  }
+  const file = value || env.ARCHIVE_SSH_KEY_FILE || '';
+  return file && fs.existsSync(file) ? file : null;
+}
+
+// Opciones comunes de ssh: sin preguntas, y el servidor se recuerda la primera vez (known_hosts en la carpeta).
+const sshOptions = ({ port, key, knownHosts }, portFlag) => [
+  portFlag, String(port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${knownHosts}`,
+  '-o', 'ConnectTimeout=20', ...(key ? ['-i', key] : []),
+];
+
+// La línea que explica un fallo de ssh/scp/sftp (la última suele ser solo «Connection closed»).
+function sshReason(text) {
+  const lines = String(text).split('\n').map((l) => l.trim()).filter((l) => l && !/^Warning: Permanently added/.test(l));
+  return lines.find((l) => /denied|not found|refused|timed out|No route|resolve|Can't|No such|Host key/i.test(l)) ?? lines.pop() ?? String(text);
+}
+
+// Comprueba que se puede entrar en el destino y ver su carpeta (al arrancar, para saberlo ya y no a las 3 semanas).
+export function checkArchive(dest, knownHosts) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('sftp', ['-b', '-', ...sshOptions({ ...dest, knownHosts }, '-P'), `${dest.user ? `${dest.user}@` : ''}${dest.host}`],
+      { timeout: 60 * 1000 }, (err, stdout, stderr) => {
+        if (err) reject(new Error(sshReason(stderr || err.message)));
+        else resolve();
+      });
+    child.stdin.end(`ls ${dest.path || '.'}\n`);
+  });
+}
+
 // Envío con scp (solo con clave, sin preguntas): resuelve si ha ido bien y rechaza con el error de scp si no.
 export function scpSend({ target, key, port = 22, knownHosts }) {
   return (file) => new Promise((resolve, reject) => {
-    const args = ['-B', '-q', '-P', String(port), '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${knownHosts}`];
-    if (key) args.push('-i', key);
+    const args = ['-B', '-q', ...sshOptions({ port, key, knownHosts }, '-P')];
     execFile('scp', [...args, file, target], { timeout: 10 * 60 * 1000 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`scp: ${(stderr || err.message).trim()}`));
+      if (err) reject(new Error(`scp: ${sshReason(stderr || err.message)}`));
       else resolve();
     });
   });

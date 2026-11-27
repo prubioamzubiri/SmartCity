@@ -454,7 +454,7 @@ The server keeps the course going for 11 weeks without filling the disk and make
   the panel with it have no limit.
 - **At most `MAX_SENSORS` (100) sensors of each type** per city.
 - **Old data is deleted**: every hour the months older than 3 simulated years (`ARCHIVE_AFTER_DAYS=1095`; `0` = never)
-  are deleted from the database. With `ARCHIVE_SCP` they are first sent to the teachers by scp as compressed CSV (real
+  are deleted from the database. With a destination (`ARCHIVE_HOST`, `ARCHIVE_USER`, `ARCHIVE_PATH` and the key in `ARCHIVE_SSH_KEY`) they are first sent to the teachers by scp as compressed CSV (real
   data and the sensor fault log), and only deleted if the transfer worked; without it they are deleted without a copy.
 
 ## Sensor faults

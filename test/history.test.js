@@ -9,7 +9,7 @@ import { SimEngine } from '../src/core/engine.js';
 import { Store } from '../server/store.js';
 import { Runtime } from '../server/runtime.js';
 import { createApp } from '../server/app.js';
-import { Archiver } from '../server/archive.js';
+import { Archiver, archiveTarget } from '../server/archive.js';
 import { simDate } from '../src/traffic/demand.js';
 
 const DAY = 86400;
@@ -122,4 +122,34 @@ test('without scp the old months are deleted without sending anything', async ()
   assert.equal(store.oldest('city'), '2026-03-01T00:00:00');
   assert.equal(fs.existsSync(dir), false, 'sin scp no se escribe ningún archivo');
   assert.match(logs[0], /sin ARCHIVE_SCP no se envía/);
+});
+
+test('the archive destination comes from ARCHIVE_HOST, ARCHIVE_USER, ARCHIVE_PATH and the key in the .env', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'destino-'));
+  try {
+    const pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk=\n-----END OPENSSH PRIVATE KEY-----\n';
+    assert.equal(archiveTarget({}, dir), null, 'sin destino: se borra sin enviar');
+    const a = archiveTarget({ ARCHIVE_HOST: '10.14.4.200', ARCHIVE_USER: 'archivo', ARCHIVE_PATH: '/smartcity/', ARCHIVE_SSH_KEY: Buffer.from(pem).toString('base64') }, dir);
+    assert.deepEqual({ ...a, key: undefined }, { user: 'archivo', host: '10.14.4.200', path: '/smartcity/', port: 22, target: 'archivo@10.14.4.200:/smartcity/', key: undefined });
+    assert.equal(fs.readFileSync(a.key, 'utf8'), pem, 'la clave en base64 se escribe tal cual');
+    assert.equal(fs.statSync(a.key).mode & 0o777, 0o600);
+    // La clave pegada con los saltos como \n, y otro puerto.
+    const b = archiveTarget({ ARCHIVE_HOST: 'h', ARCHIVE_USER: 'u', ARCHIVE_SSH_PORT: '2222', ARCHIVE_SSH_KEY: pem.trim().replace(/\n/g, '\\n') }, dir);
+    assert.equal(fs.readFileSync(b.key, 'utf8'), pem);
+    assert.equal(b.port, 2222);
+    assert.equal(b.target, 'u@h:');
+    // Todo junto, como antes, con la clave en un archivo.
+    const keyFile = path.join(dir, 'k');
+    fs.writeFileSync(keyFile, pem);
+    const c = archiveTarget({ ARCHIVE_SCP: 'profe@servidor:/datos/', ARCHIVE_SSH_KEY: keyFile }, dir);
+    assert.deepEqual([c.user, c.host, c.path, c.key], ['profe', 'servidor', '/datos/', keyFile]);
+    assert.equal(archiveTarget({ ARCHIVE_SCP: 'profe@servidor:/datos/', ARCHIVE_SSH_KEY_FILE: '/no/existe' }, dir).key, null);
+    // Errores claros al arrancar.
+    assert.throws(() => archiveTarget({ ARCHIVE_HOST: 'h' }, dir), /ARCHIVE_USER/);
+    assert.throws(() => archiveTarget({ ARCHIVE_HOST: 'h', ARCHIVE_USER: 'u', ARCHIVE_SSH_KEY: 'no es una clave' }, dir), /no parece una clave privada/);
+    assert.throws(() => archiveTarget({ ARCHIVE_HOST: 'h', ARCHIVE_USER: 'u', ARCHIVE_SSH_PORT: 'x' }, dir), /ARCHIVE_SSH_PORT/);
+    assert.throws(() => archiveTarget({ ARCHIVE_SCP: 'sin-dos-puntos' }, dir), /usuario@servidor/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

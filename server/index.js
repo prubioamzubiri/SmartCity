@@ -9,7 +9,7 @@ import { Store } from './store.js';
 import { applyFaultEnv, createFaults } from './faults.js';
 import { DEFAULT_SCALE, Runtime } from './runtime.js';
 import { createApp } from './app.js';
-import { Archiver, scpSend } from './archive.js';
+import { Archiver, archiveTarget, checkArchive, scpSend } from './archive.js';
 import { simDate } from '../src/traffic/demand.js';
 import { withBikeStations } from '../src/bikes/sharing.js';
 import { CONFIG } from '../src/config.js';
@@ -101,24 +101,36 @@ let archiveTimer = null;
 const archiveDays = limit('ARCHIVE_AFTER_DAYS', CONFIG.history.archiveAfterDays);
 if (archiveDays > 0) {
   const dir = env.ARCHIVE_DIR || path.join(path.dirname(dbFile), 'archive');
+  const knownHosts = path.join(dir, 'known_hosts');
+  let dest;
+  try {
+    dest = archiveTarget(env, dir);
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
   const archiver = new Archiver({
     store,
     now: () => runtime.engine.simTime,
     afterDays: archiveDays,
     dir,
     name: env.ARCHIVE_NAME || `smartcity-${CONFIG.sim.seed}`,
-    send: env.ARCHIVE_SCP
-      ? scpSend({ target: env.ARCHIVE_SCP, key: env.ARCHIVE_SSH_KEY, port: limit('ARCHIVE_SSH_PORT', 22), knownHosts: path.join(dir, 'known_hosts') })
-      : null,
+    send: dest ? scpSend({ ...dest, knownHosts }) : null,
     log,
   });
   const every = limit('ARCHIVE_CHECK_MINUTES', 60) * 60 * 1000 || 60 * 60 * 1000;
   const runArchive = () => archiver.run(simDate).catch((err) => log(`Archivo: no se ha podido enviar (se reintenta en ${every / 60000} min; no se ha borrado lo que no se ha enviado): ${err.message}`));
   archiveTimer = setInterval(runArchive, every);
   setTimeout(runArchive, 60 * 1000); // primera pasada al minuto de arrancar
-  log(env.ARCHIVE_SCP
-    ? `Archivo: lo de más de ${archiveDays} días simulados se envía a ${env.ARCHIVE_SCP} y, si llega, se borra`
-    : `Archivo: lo de más de ${archiveDays} días simulados se borra (ARCHIVE_SCP no definido: no se guarda copia)`);
+  if (dest) {
+    log(`Archivo: lo de más de ${archiveDays} días simulados se envía a ${dest.target} (puerto ${dest.port}${dest.key ? '' : ', sin clave'}) y, si llega, se borra`);
+    // Comprobación al arrancar: si falla, se sabe ya (y no se borra nada hasta que funcione).
+    checkArchive(dest, knownHosts)
+      .then(() => log(`Archivo: conexión con ${dest.target} correcta`))
+      .catch((err) => log(`Archivo: NO se puede conectar con ${dest.target}: ${err.message.replace(/\.+$/, "")}. Revisa ARCHIVE_HOST, ARCHIVE_USER, ARCHIVE_PATH y ARCHIVE_SSH_KEY (no se borrará nada hasta que funcione)`));
+  } else {
+    log(`Archivo: lo de más de ${archiveDays} días simulados se borra (sin ARCHIVE_HOST ni ARCHIVE_SCP: no se guarda copia)`);
+  }
 } else {
   log('ARCHIVE_AFTER_DAYS=0: los históricos no se borran nunca (el disco crece todo el curso)');
 }
