@@ -1,0 +1,40 @@
+# Imagen cerrada para que los alumnos lancen la ciudad en su ordenador SIN el código fuente:
+#  - el visor va compilado y minificado por Vite;
+#  - el servidor va empaquetado y minificado en un único archivo (esbuild), sin src/ ni server/;
+#  - un solo contenedor y un solo puerto: el propio servidor sirve el visor (STATIC_DIR) y la API (/api).
+# La construye .github/workflows/alumnos.yml y la publica en ghcr.io. Los alumnos solo reciben la carpeta alumnos/.
+# Nota: dificulta mucho leer el código, pero no lo hace imposible (quien sepa sacar archivos de una imagen verá JS
+# minificado). Para la mayoría de los alumnos es suficiente.
+
+# La compilación no depende de la arquitectura: se hace una vez en la de la máquina que construye.
+FROM --platform=$BUILDPLATFORM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.js ./
+COPY src ./src
+COPY server ./server
+COPY public ./public
+ENV VITE_BASE=/ VITE_API_URL=/
+RUN npx vite build && npm run bundle-server
+
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production \
+    DB_FILE=/data/smartcity.db \
+    CITY_FILE=/app/public/data/city.json \
+    STATIC_DIR=/app/web \
+    PORT=8080
+# Solo lo que el servidor lee en marcha: el paquete, la guía de la API, sus ejemplos y el mapa.
+COPY --from=build /app/dist-server/server/index.mjs ./server/index.mjs
+COPY --from=build /app/dist ./web
+COPY docs ./docs
+COPY src/docs/examples ./src/docs/examples
+COPY public/data/city.json public/data/municipal.json ./public/data/
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME /data
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://localhost:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "server/index.mjs"]

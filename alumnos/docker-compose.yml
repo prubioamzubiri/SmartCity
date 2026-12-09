@@ -1,0 +1,19 @@
+# SmartCity en tu ordenador. No hace falta el código: usa la imagen ya compilada.
+# Arranca con iniciar.sh (Linux/Mac) o iniciar.bat (Windows), o con: docker compose up -d
+name: smartcity # nombre fijo: los datos se conservan aunque se cambie el nombre de la carpeta
+services:
+  smartcity:
+    image: ${SMARTCITY_IMAGE:-ghcr.io/prubioamzubiri/smartcity-alumno:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080" # visor en http://localhost:8080 y API en http://localhost:8080/api
+    environment:
+      SMARTCITY_LANG: ${SMARTCITY_LANG:-es}
+      SMARTCITY_TOKEN: ${SMARTCITY_TOKEN:-}
+      SCENARIO_SEED: ${SCENARIO_SEED:-}
+    volumes:
+      - smartcity-data:/data # la ciudad y sus históricos: se conservan al parar y al reiniciar el ordenador
+    stop_grace_period: 30s
+
+volumes:
+  smartcity-data:

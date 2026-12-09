@@ -1,0 +1,2 @@
+alumnos/*.bat text eol=crlf
+alumnos/*.sh text eol=lf
