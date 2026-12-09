@@ -14,12 +14,14 @@
     "fetch-crossings": "node scripts/fetch-osm.mjs --crossings-only",
     "fetch-pois": "node scripts/fetch-osm.mjs --pois-only",
     "fetch-bikes": "node scripts/fetch-osm.mjs --bikes-only",
-    "serve": "node server/index.js"
+    "serve": "node server/index.js",
+    "bundle-server": "esbuild server/index.js --bundle --platform=node --format=esm --target=node24 --minify --legal-comments=none --outfile=dist-server/server/index.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "vite": "^8.3.4"
   },
   "engines": {

@@ -9,6 +9,7 @@ import { Store } from './store.js';
 import { applyFaultEnv, createFaults } from './faults.js';
 import { DEFAULT_SCALE, Runtime } from './runtime.js';
 import { createApp } from './app.js';
+import { withStatic } from './static.js';
 import { Archiver, archiveTarget, checkArchive, scpSend } from './archive.js';
 import { simDate } from '../src/traffic/demand.js';
 import { withBikeStations } from '../src/bikes/sharing.js';
@@ -89,10 +90,18 @@ const limit = (name, fallback) => {
 };
 const downloadDays = limit('DOWNLOAD_MAX_DAYS', CONFIG.history.downloadDays);
 const maxSensors = limit('MAX_SENSORS', CONFIG.sensors.max);
-const server = http.createServer(createApp({
+const api = createApp({
   runtime, store, token: env.SMARTCITY_TOKEN, corsOrigin: env.CORS_ORIGIN ?? '*', rawKey: env.RAW_DATA_KEY ?? '', faults,
   downloadDays, maxSensors,
-}));
+});
+// STATIC_DIR: el propio servidor sirve también el visor compilado (imagen de los alumnos, un solo puerto).
+const staticDir = env.STATIC_DIR;
+if (staticDir && !fs.existsSync(path.join(staticDir, 'index.html'))) {
+  console.error(`STATIC_DIR=${staticDir} no tiene index.html. Compila el visor con "npm run build".`);
+  process.exit(1);
+}
+const server = http.createServer(staticDir ? withStatic(api, staticDir, { lang }) : api);
+if (staticDir) log(`Visor en http://localhost:${port}/ (desde ${staticDir})`);
 log(`Descargas de los alumnos: ${downloadDays ? `últimos ${downloadDays} días simulados` : 'sin límite'} · sensores por tipo: ${maxSensors || 'sin límite'}`);
 
 // Lo antiguo se borra para que el disco no se llene; con ARCHIVE_SCP, antes se envía a los profesores (y si el envío

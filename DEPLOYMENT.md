@@ -195,3 +195,24 @@ docker compose up -d --build
   ```sh
   sudo iptables-legacy -I DOCKER-USER 1 -s 172.16.0.0/12 -d 172.16.0.0/12 -j ACCEPT
   ```
+
+## Ciudad en el ordenador de cada alumno (sin el código fuente)
+
+Si el servidor no está disponible, cada alumno puede lanzar su ciudad en su ordenador con Docker, sin recibir el código:
+
+- `Dockerfile.alumnos` construye una **imagen cerrada**: el visor compilado y minificado por Vite y el servidor
+  empaquetado y minificado en un solo archivo (`npm run bundle-server`, esbuild). No lleva `src/`, `server/`, los tests
+  ni los scripts; solo el mapa, la guía de la API y sus ejemplos. Un solo contenedor y un solo puerto: con `STATIC_DIR`
+  el propio simulador sirve el visor (`/`) y la API (`/api`), sin nginx ni Caddy.
+- `.github/workflows/alumnos.yml` (en cada push a `main` o a mano desde *Actions*) la construye para amd64 y arm64
+  (PC y Mac con chip Apple), la publica en `ghcr.io/<propietario>/smartcity-alumno:latest` y deja como artefactos el
+  kit (`kit-alumnos`) y la imagen en `.tar` (`imagen-amd64`, `imagen-arm64`) para repartirla sin Internet.
+- **Una vez**: en GitHub, *Packages → smartcity-alumno → Package settings → Change visibility → Public*, para que los
+  alumnos la descarguen sin cuenta.
+- A los alumnos solo se les da la carpeta `alumnos/` (el artefacto `kit-alumnos`, o un zip de esa carpeta): ejecutan
+  `iniciar.bat` (Windows) o `./iniciar.sh` (Mac / Linux) y se abre http://localhost:8080. Instrucciones en
+  `alumnos/LEEME.md`. Para dar a cada grupo una ciudad distinta, pon su `SCENARIO_SEED` en `alumnos/.env`.
+
+Limitaciones: el código queda muy difícil de leer, pero no es imposible sacar el JS minificado de la imagen. En su
+ordenador el alumno controla las variables (puede quitar el token o los fallos de los sensores, o fijar `RAW_DATA_KEY`),
+y la ciudad solo avanza mientras el ordenador está encendido (al volver, se pone al día a unas 7 veces el tiempo real).
